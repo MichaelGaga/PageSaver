@@ -15,6 +15,7 @@ public class Library {
     const int Most = 200000;   // letters kept from one page
     public Library(string folder) { file = Path.Combine(folder, "library.txt"); }
 
+    static string Own(string path) { return path == null ? null : path.Replace('/', Path.DirectorySeparatorChar); }   // C:/a and C:\a are the same page
     static string Line(string path, string title, string url, DateTime when, string text) {
         text = Regex.Replace(text ?? "", @"[ \t\u00a0]*[\r\n]\s*", "\n"); text = Regex.Replace(text, @"[ \t\u00a0]+", " ").Trim(); if (text.Length > Most) text = text.Substring(0, Most);
         return Json.Write(new Dictionary<string, object> { { "file", path }, { "when", when.ToString("s", CultureInfo.InvariantCulture) }, { "title", title }, { "url", url }, { "text", text } });
@@ -31,10 +32,10 @@ public class Library {
     HashSet<string> Known() { return known ?? (known = new HashSet<string>(Lines().Select(FileOf), StringComparer.OrdinalIgnoreCase)); }
 
     public void Add(string path, string title, string url, DateTime when, string text) {
-        lock (gate) { Directory.CreateDirectory(Path.GetDirectoryName(file)); Known().Add(path); File.AppendAllText(file, Line(path, title, url, when, text) + "\n", new UTF8Encoding(false)); }
+        path = Own(path); lock (gate) { Directory.CreateDirectory(Path.GetDirectoryName(file)); Known().Add(path); File.AppendAllText(file, Line(path, title, url, when, text) + "\n", new UTF8Encoding(false)); }
     }
     /// The page with this file name, or null when it isn't one of the saved pages.
-    public Entry Get(string path) { lock (gate) { string l = Known().Contains(path) ? Lines().LastOrDefault(x => string.Equals(FileOf(x), path, StringComparison.OrdinalIgnoreCase)) : null; return l == null ? null : Read(l); } }
+    public Entry Get(string path) { path = Own(path); lock (gate) { string l = Known().Contains(path) ? Lines().LastOrDefault(x => string.Equals(FileOf(x), path, StringComparison.OrdinalIgnoreCase)) : null; return l == null ? null : Read(l); } }
 
     static readonly CompareInfo compare = CultureInfo.InvariantCulture.CompareInfo;
     static int Find(string s, string w, int from = 0) { return s.IndexOf(w, from, StringComparison.OrdinalIgnoreCase); }
@@ -62,7 +63,7 @@ public class Library {
 
     /// Takes in pages that were saved before there was a search, or that were moved here. Says how many it found.
     public int Scan(string folder, Func<bool> stop) {
-        int added = 0; var todo = new Queue<KeyValuePair<string, int>>(); todo.Enqueue(new KeyValuePair<string, int>(folder, 0)); int looked = 0;
+        folder = Own(folder); int added = 0; var todo = new Queue<KeyValuePair<string, int>>(); todo.Enqueue(new KeyValuePair<string, int>(folder, 0)); int looked = 0;
         while (todo.Count > 0 && !stop() && looked < 50000) {
             var d = todo.Dequeue();
             try {
