@@ -1,2 +1,3 @@
 - Page Saver now updates itself. Press Update when there's a new version, or just close it, and the next start is the new one.
 - The version is at the top right. Press it to look for a new one.
+- A message that a site puts up no longer holds up a queue or a check.
