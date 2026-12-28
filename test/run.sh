@@ -4,7 +4,7 @@
 cd "$(dirname "$0")/../src" || exit 1
 O=$(mktemp -d); SRC="Core.cs Sheet.cs Library.cs Engine.cs Watch.cs ../test/Fake.cs ../test/$1.cs"
 if [ -n "$WINDIR" ]; then
-  "$(cygpath "$WINDIR")/Microsoft.NET/Framework64/v4.0.30319/csc.exe" -nologo -codepage:65001 -r:System.IO.Compression.dll -r:System.Xml.Linq.dll -out:"$(cygpath -w "$O")\\t.exe" $SRC || exit 1
+  "$(cygpath "$WINDIR")/Microsoft.NET/Framework64/v4.0.30319/csc.exe" -nologo -codepage:65001 -r:System.IO.Compression.dll -r:System.Xml.Linq.dll -out:"$(cygpath -w "$O")\\t.exe" ${SRC//\//\\} || exit 1   # this old compiler reads .. only with backslashes
   exec "$O/t.exe"
 fi
 V=$(dotnet --version); D=$(dotnet --list-sdks | grep "^$V " | sed 's/.*\[\(.*\)\]/\1/'); F=$(dotnet --list-runtimes | grep "^Microsoft.NETCore.App ${V%%.*}\." | tail -1); FV=$(echo "$F" | cut -d' ' -f2); R=$(echo "$F" | sed 's/.*\[\(.*\)\]/\1/')/$FV

@@ -128,6 +128,7 @@ public class Runner {
         }
     }
     /// Settles, then deals with whatever is in the way: a human check, a sign-in, a busy site or a missing page.
+    public const string AFile = "it's a file, not a page";
     async Task Ready(bool arrived) {
         for (int busy = 0; ; ) {
             await Settle();
@@ -137,6 +138,7 @@ public class Runner {
             }
             if (!arrived) return;
             int s = page.Status; string bad = page.Failure;
+            if (bad == AFile) { Trouble = !inItems; throw new Stop(inItems ? "It's a file, not a page." : "The next page wouldn't open: " + bad + ".", true, Kind.Page); }
             if (bad != null || s == 429 || s >= 500) {
                 if (++busy > 3) { Trouble = true; throw new Stop(bad != null ? "The next page wouldn't open: " + bad : "The site is too busy or is turning visits away (error " + s + ").", true, Kind.Page); }
                 int wait = bad != null ? 10 * busy : 30 * busy;

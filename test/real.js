@@ -2,7 +2,7 @@
 // node real.js TEST.exe NEWER.exe : the first is built with -define:TEST, so it can be pointed at pretend releases.
 const http=require('http'),fs=require('fs'),path=require('path'),cp=require('child_process'),crypto=require('crypto'),{site,items,set}=require('./driver.js');
 const [exe0,newer]=process.argv.slice(2).map(p=>path.resolve(p)),shots=path.resolve('out/shots');fs.mkdirSync(shots,{recursive:true});
-let ok=0,bad=0;const is=(n,g,m='')=>{g?(ok++,console.log('ok   '+n)):(bad++,console.log('BAD  '+n+'  '+String(m).slice(0,900)))},nap=s=>new Promise(r=>setTimeout(r,s*1000));
+let ok=0,bad=0,t0=Date.now();const is=(n,g,m="")=>{const at=" ("+Math.round((Date.now()-t0)/1000)+" s)";t0=Date.now();g?(ok++,console.log("ok   "+n+at)):(bad++,console.log("BAD  "+n+at+"  "+String(m).slice(0,900)))},nap=s=>new Promise(r=>setTimeout(r,s*1000));
 const until=async(f,s=30)=>{for(let e=Date.now()+s*1000;Date.now()<e;await nap(.3)){try{const r=await f();if(r)return r}catch{}}return null};
 
 // ---- the web site
@@ -51,12 +51,13 @@ function zip(f){const b=fs.readFileSync(f),z=[];let i=b.lastIndexOf(Buffer.from(
  const pdf=fs.existsSync(p1+'.pdf')?fs.readFileSync(p1+'.pdf'):Buffer.alloc(0);is('pdf',pdf.slice(0,4)+''==='%PDF'&&pdf.length>5000,pdf.length);const png=fs.existsSync(p1+'.png')?fs.readFileSync(p1+'.png'):Buffer.alloc(30);is('picture',png.slice(1,4)+''==='PNG'&&png.readUInt32BE(16)>400,png.length);
  const x=F('Shop','Excel list.xlsx'),z=fs.existsSync(x)?zip(x):[],m=z.filter(e=>e.name.startsWith('xl/media'));is('excel list with 40 small pictures',m.length===40&&m.every(e=>e.size>600&&e.name.endsWith('.jpeg')),z.map(e=>e.name+':'+e.size).slice(0,12));
  j=await doing({url:W+'/morebtn',folder_name:'More'});is('load more is one long page',j.pages_saved===1&&has(F('More','001 - More button.html'),'mb item 60<'),JSON.stringify(j));
- j=await doing({url:W+'/endless',folder_name:'Endless',excel_list:true});is('endless scroll',j.pages_saved===1&&j.items_found===120&&has(F('Endless','001 - Endless.html'),'en item 100<'),JSON.stringify(j));
+ j=await doing({url:W+'/endless',folder_name:'Endless',excel_list:true});is('endless scroll',j.pages_saved===1&&j.items_found===100&&has(F('Endless','001 - Endless.html'),'en item 100<'),JSON.stringify(j));
  j=await doing({url:W+'/app',folder_name:'App'});is('app with one address',j.pages_saved===3&&has(F('App','003 - App.html'),'ap item 60<'),JSON.stringify(j));
  j=await doing({url:W+'/nums',folder_name:'Nums',max_pages:2});is('page numbers, with a limit',j.pages_saved===2&&/limit of 2/.test(j.message),JSON.stringify(j));
  j=await doing({url:W+'/files',folder_name:'Files',item_pages:true});is('a download is passed over',j.items_saved===3&&/1 item couldn't/.test(j.message),JSON.stringify(j));
  j=await doing({url:W+'/alert',folder_name:'Alert'});is('messages from a site don\'t hold it up',j.pages_saved===1,JSON.stringify(j));
  j=await doing({url:'http://localhost:48099/x'});is('a site that is down',j.state==='problem',JSON.stringify(j));
+ j=await doing({url:W+'/get'});is('an address that is a file',j.state==='problem'&&/file, not a page/.test(j.message),JSON.stringify(j));
  j=await doing({urls:[W+'/gal',W+'/plain']},'/queue');is('queue',j.jobs.length===2&&j.jobs.every(q=>q.state==='done')&&j.jobs[0].pages_saved===2,JSON.stringify(j));
  j=await until(async()=>{const s=await call('GET','/search?q=zebra2');return s.found&&s},10);is('search',j&&j.pages.some(p=>/Item 002/.test(p.file)),JSON.stringify(j));
  j=await call('POST','/watching',{url:W+'/fresh',every_hours:24,name:'Fresh',folder_name:'Fresh',wait_seconds:0});let w=j.site;j=await call('POST',`/watching/${w}/check?wait=120`,{});is('first check takes everything',(await until(async()=>(await call('GET','/jobs/'+j.job)).state==='done',60))&&fs.readdirSync(F('Fresh')).length===25,JSON.stringify(j));

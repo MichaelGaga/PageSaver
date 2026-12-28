@@ -347,7 +347,7 @@ public class PageSaver : Form {
         var j = jobs.Take();
         if (j == null) { Finished(); if (pressed) PutIn(); return; }
         if (broken) { jobs.Set(j, () => { j.State = "problem"; j.Message = "Page Saver can't show web pages on this PC. Open it to see why."; }); if (!due) jobs.Arrived(); else Close(); return; }
-        busy = true; job = j; look++; if (picking) StopPicking();
+        busy = web.Running = true; job = j; look++; if (picking) StopPicking();   // a site's own messages are answered from the first page on
         if (j.Watch != null) {
             if (kept == null) kept = new Kept { Runner = runner, After = after, Address = shown ? web.Address : null };   // your own page comes back afterwards
             jobs.Set(j, () => j.Opt = j.Watch.Now());
@@ -355,7 +355,7 @@ public class PageSaver : Form {
         Sites();
         string why = null;
         try { if (j.Opt.Way != Way.Numbers) { ShowPage(); await web.Go(j.Url); why = web.Failure; } } catch (Exception e) { why = e.Message; }
-        busy = false;
+        busy = web.Running = false;
         if (closing) { Close(); return; }
         if (why != null) {
             jobs.Set(j, () => { j.State = "problem"; j.Message = "The page wouldn't open: " + why; }); job = null;

@@ -13,7 +13,7 @@ using Microsoft.Web.WebView2.WinForms;
 public class Browser : Panel, IPage {
     readonly WebView2 view = new WebView2();
     CoreWebView2Environment env;
-    ulong current;
+    ulong current; bool file;
     TaskCompletionSource<bool> done;
     public bool Running;                         // while saving, pop-up messages from sites are answered for you
     public Action Changed = delegate { };        // address, loading or back button changed
@@ -38,11 +38,12 @@ public class Browser : Panel, IPage {
         } catch (WebView2RuntimeNotFoundException) { return false; }
         var c = view.CoreWebView2;
         c.Settings.AreDefaultScriptDialogsEnabled = false;
-        c.NavigationStarting += (o, e) => { current = e.NavigationId; Loading = true; Failure = null; Status = 0; Changed(); };
+        c.NavigationStarting += (o, e) => { current = e.NavigationId; file = false; Loading = true; Failure = null; Status = 0; Changed(); };
         c.NavigationCompleted += (o, e) => {
             if (e.NavigationId != current) return;
             Loading = false; Status = e.HttpStatusCode;
             if (!e.IsSuccess && Status == 0 && e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled) Failure = Words(e.WebErrorStatus);
+            if (!e.IsSuccess && file) Failure = Runner.AFile;
             Finish(); Changed(); Loaded();
         };
         c.SourceChanged += delegate { Changed(); if (!Loading) Loaded(); };
@@ -62,7 +63,10 @@ public class Browser : Panel, IPage {
                 }
             });
         };
-        c.DownloadStarting += (o, e) => { if (Running) e.Cancel = true; };   // an item that is a file is passed over, not downloaded
+        c.DownloadStarting += (o, e) => {   // an item that is a file is passed over, not downloaded
+            if (!Running) return;
+            e.Cancel = file = true; if (Failure != null) Failure = Runner.AFile;
+        };
         c.ProcessFailed += (o, e) => { Loading = false; Failure = "the page crashed"; Finish(); Changed(); };
         return true;
     }
