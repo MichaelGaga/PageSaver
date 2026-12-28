@@ -45,7 +45,7 @@ function snap(){const B='----MultipartBoundary--test----',qp=s=>[...Buffer.from(
  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==','base64').toString('base64');
  for(const i of ['https://t.test/bg.png',...[...d.window.document.images].map(i=>i.src)])o+=`--${B}\r\nContent-Type: image/png\r\nContent-Transfer-Encoding: base64\r\nContent-Location: ${i}\r\n\r\n${png}\r\n`;
  return o+`--${B}--\r\n`}
-rl.on('line',line=>{const c=JSON.parse(line);let r=null;try{
+rl.on('line',line=>{const c=JSON.parse(line.replace(/^\uFEFF/,''));let r=null;try{
  if(c.do==='go')open(c.url);
  else if(c.do==='js'){r=d.window.eval(c.code);if(r&&r.href!==undefined&&r.kind)lastHref=r.href;if(r==='link'){open(lastHref)}}
  else if(c.do==='snap')r=snap(); else if(c.do==='set'){if(c.human)human=true;if(c.signed)signed=true;if(c.top)top=c.top;if(c.changed)changed=c.changed;if(c.gone)gone=c.gone;if(c.open)open(c.open)} else if(c.do==='hits')r=hits;
