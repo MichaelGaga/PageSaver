@@ -1,0 +1,91 @@
+# Tests and builds every push on Windows. When the version in src/App.cs is one that isn't out yet, it becomes
+# the newest release, and every Page Saver updates to it.
+name: Release
+on:
+  push:
+    branches: [main, 'try/**'] # try/ branches are tested and built, never released
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+jobs:
+  # What it does on made-up sites, with the same .NET Framework that Page Saver runs on.
+  checks:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: cd test && node pagejs.test.js && node items.test.js
+      - run: test/run.sh ConvertTests
+      - run: test/run.sh EngineTests
+      - run: test/run.sh ItemTests
+
+  # The real app, with the real web page part, saving real files.
+  real:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          mkdir -p out
+          test/build.sh "$PWD/out/test.exe" "" -define:TEST
+          test/build.sh "$PWD/out/newer.exe" 98.0 -define:TEST
+      - run: node test/real.js out/test.exe out/newer.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real
+          path: |
+            out/shots
+            out/run/Saved/Shop
+
+  build:
+    needs: [checks, real]
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          mkdir -p out
+          test/build.sh "$PWD/out/PageSaver.exe"
+          version=$(sed -n 's/^\[assembly: AssemblyVersion("\([0-9]*\.[0-9]*\)\.0\.0")\]\r*$/\1/p' src/App.cs)
+          test -n "$version"
+          sum=$(sha256sum out/PageSaver.exe | cut -d' ' -f1)
+          echo "{\"Version\":\"$version\",\"Sum\":\"$sum\"}" | tee out/latest.json
+          echo "version=$version" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PageSaver
+          path: out
+      - name: Release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v$version" > /dev/null 2>&1; then
+            echo "Version $version is out already. Raise it in src/App.cs to release this."
+          else
+            gh release create "v$version" out/PageSaver.exe out/latest.json --target "$GITHUB_SHA" --title "Page Saver $version" --notes-file src/release-notes.md
+          fi

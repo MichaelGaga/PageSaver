@@ -1,0 +1,26 @@
+// What the app reads off a list page, on made-up versions of common layouts.
+const {JSDOM}=require('jsdom');const fs=require('fs');const lib=fs.readFileSync('../src/page.js','utf8');let ok=0,bad=0;
+function load(html,url='https://shop.test/list'){const d=new JSDOM(html,{url,runScripts:'outside-only',pretendToBeVisual:true});d.window.eval(lib);return d.window.__pageSaver}
+const N=(n,f)=>Array.from({length:n},(_,i)=>f(i+1)).join('');
+function t(name,html,n,want,url,key){let r;try{r=load(html,url).items(key||'')}catch(e){r={items:[],err:e.stack}}
+ const a=r.items[0]||{};const good=r.items.length===n&&Object.keys(want||{}).every(k=>want[k] instanceof RegExp?want[k].test(a[k]):a[k]===want[k]);good?ok++:(bad++,console.log('BAD',name,'got',r.items.length,JSON.stringify(a),r.key,r.err||''));return r.key}
+const S='https://shop.test',nav='<header><nav><ul>'+N(12,i=>`<li><a href="/dept/${i}">Department ${i}</a></li>`)+'</ul></nav></header>',foot='<footer>'+N(20,i=>`<a href="/help/${i}">Help page ${i}</a>`)+'</footer>';
+const side='<div class="sidebar"><ul>'+N(40,i=>`<li><a href="/tag/${i}">Tag ${i}</a></li>`)+'</ul></div>',pager='<div class="pagination"><b>1</b>'+N(9,i=>`<a href="/list?page=${i+1}">${i+1}</a>`)+'<a href="/list?page=2">Next</a></div>';
+t('products',nav+side+`<div class="grid">${N(24,i=>`<div class="product-card"><a href="/p/${i}"><img src="/i/${i}.jpg" alt="Shoe ${i}"></a><h3><a href="/p/${i}">Running shoe ${i}</a></h3><del>$99.00</del><span class="price">$${i}9.95</span><a href="/cart">Add to cart</a><span>4.5 stars</span></div>`)}</div>`+pager+foot,24,{name:'Running shoe 1',url:S+'/p/1',price:'$19.95',image:S+'/i/1.jpg',more:/4\.5 stars/});
+t('wordpress',nav+`<main>${N(10,i=>`<article id="post-${i}" class="post-${i} post type-post"><header><h2 class="entry-title"><a href="/2026/story-${i}/">A story about thing ${i}</a></h2><a href="/author/mike">Mike</a></header><p>${'Some words. '.repeat(20)}</p><a href="/2026/story-${i}/">Read more</a><a href="/category/news">News</a></article>`)}</main>`+pager+foot,10,{name:'A story about thing 1',url:S+'/2026/story-1/',price:''});
+t('news table',`<table><tbody>${N(30,i=>`<tr class="athing"><td>${i}.</td><td><a href="vote?id=${i}"></a></td><td class="title"><span class="titleline"><a href="https://other${i}.com/x">Show: my long project title number ${i}</a> <a href="from?site=other${i}.com">other${i}.com</a></span></td></tr><tr><td></td><td class="subtext">${i}00 points by <a href="user?id=u${i}">u${i}</a> <a href="item?id=${i}">2 hours ago</a> | <a href="item?id=${i}">${i} comments</a></td></tr><tr class="spacer"></tr>`)}</tbody></table>`,30,{name:'Show: my long project title number 1',url:'https://other1.com/x'});
+t('bootstrap rows',`<div class="container">${N(5,r=>`<div class="row">${N(4,c=>`<div class="col-md-3"><a href="/g/${r}-${c}"><img src="/t/${r}-${c}.jpg"></a><a href="/g/${r}-${c}">Gallery ${r}-${c}</a></div>`)}</div>`)}</div>`,20,{name:'Gallery 1-1',url:S+'/g/1-1'});
+t('thumbs only',`<div class="thumbs">${N(16,i=>`<a href="/set/${i}"><img src="/t/${i}.jpg" alt="Set ${i}"></a>`)}</div>`,16,{name:'Set 1',url:S+'/set/1',image:S+'/t/1.jpg'});
+t('gallery list beside studio links',`<div class="studios">${N(30,i=>`<a href="/studios/s${i}">Studio ${i}</a> `)}</div><div id="gallery-list">${N(20,i=>`<div class="genmed genscene" style="float:left"><p>Dec ${i}, 2026</p><a href="/scenes/${1000+i}"><img src="/covers/${i}.jpg" alt=""></a><p><a href="/scenes/${1000+i}">The scene ${i}</a></p></div>`)}</div>`+pager,20,{name:'The scene 1',url:S+'/scenes/1001',more:/Dec 1, 2026/});
+t('data table',`<table class="t"><thead><tr><th>Name</th><th>Size</th></tr></thead><tbody>${N(12,i=>`<tr><td><a href="/file/${i}">Report ${i}</a></td><td>${i} MB</td></tr>`)}</tbody></table>`,12,{name:'Report 1',more:/1 MB/});
+t('split price',`<ul>${N(8,i=>`<li class="r"><h2><a href="/d/${i}"><span>Lamp model ${i}</span></a></h2><img src="/${i}.png"><span class="price"><span>£</span><span>12.50</span></span></li>`)}</ul>`,8,{name:'Lamp model 1',price:'£12.50'});
+t('euro price',`<ul>${N(8,i=>`<li class="r"><h2><a href="/d/${i}">Stuhl ${i}</a></h2><p>ab 1.299,00 €</p></li>`)}</ul>`,8,{price:'1.299,00 €'});
+t('whole card is the link',`<div class="list">${N(9,i=>`<a class="card" href="/r/${i}"><h3>Room ${i}</h3><p>Sleeps ${i}</p><b>AUD 120</b></a>`)}</div>`,9,{name:'Room 1',price:'AUD 120',more:/Sleeps 1/});
+t('files marked',`<ul>${N(5,i=>`<li><a href="/dl/photo${i}.zip">Photo pack number ${i}</a></li>`)}</ul>`,5,{file:true});
+t('no list',nav+`<main><h1>About us</h1><p>We sell <a href="/shoes">shoes</a> and <a href="/hats">hats</a>.</p></main>`+foot,0);
+t('sign-in page','<form><input><input type=password></form><a href="/forgot">Forgot?</a>',0);
+let k=t('key',`<div class="grid">${N(6,i=>`<div class="product"><h3><a href="/p/${i}">Thing ${i}</a></h3></div>`)}</div>`,6,{});
+t('one left on the last page',side+`<div class="grid"><div class="product"><h3><a href="/p/99">Thing 99</a></h3></div></div>`,1,{name:'Thing 99'},undefined,k);
+t('featured one kept',`<ul>${N(6,i=>`<li class="${i===1?'featured ':''}item"><a href="/a/${i}">Article with a name ${i}</a></li>`)}</ul>`,6,{});
+t('odd key',`<p>x</p>`,0,{},undefined,'div>"');
+console.log(ok+' pass, '+bad+' fail');process.exit(bad?1:0);

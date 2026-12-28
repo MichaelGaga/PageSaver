@@ -1,0 +1,83 @@
+// Runs the real PageSaver.exe on real Windows against a made-up web site on this PC, and checks what it saves.
+// node real.js TEST.exe NEWER.exe : the first is built with -define:TEST, so it can be pointed at pretend releases.
+const http=require('http'),fs=require('fs'),path=require('path'),cp=require('child_process'),crypto=require('crypto'),{site,items,set}=require('./driver.js');
+const [exe0,newer]=process.argv.slice(2).map(p=>path.resolve(p)),shots=path.resolve('out/shots');fs.mkdirSync(shots,{recursive:true});
+let ok=0,bad=0;const is=(n,g,m='')=>{g?(ok++,console.log('ok   '+n)):(bad++,console.log('BAD  '+n+'  '+String(m).slice(0,900)))},nap=s=>new Promise(r=>setTimeout(r,s*1000));
+const until=async(f,s=30)=>{for(let e=Date.now()+s*1000;Date.now()<e;await nap(.3)){try{const r=await f();if(r)return r}catch{}}return null};
+
+// ---- the web site
+const W='http://localhost:48080',page=(t,b)=>`<!DOCTYPE html><html><head><title>${t}</title><style>body{font:16px sans-serif;background:url(/img/bg.png)}li{display:inline-block;width:180px;margin:8px}li img{width:160px;height:120px;display:block}</style></head><body>${b}</body></html>`;
+const css='<style>body{font:16px sans-serif}li{display:inline-block;width:180px;margin:8px;vertical-align:top}li img{width:160px;height:120px;display:block}</style>';
+const seen=[];
+http.createServer((q,r)=>{
+ const u=new URL(q.url,W),k=u.pathname;seen.push(q.url);
+ if(k.startsWith('/img/')){const h=[...k].reduce((a,c)=>(a*31+c.charCodeAt(0))%360,7);r.setHeader('content-type','image/svg+xml');return r.end(`<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"><rect width="320" height="240" fill="hsl(${h},70%,55%)"/><circle cx="160" cy="120" r="70" fill="hsl(${(h+120)%360},80%,40%)"/></svg>`)}
+ r.setHeader('content-type','text/html; charset=utf-8');
+ if(k.startsWith('/part/')){const[,,n,p]=k.split('/');return r.end(items(n,+p,20))}
+ if(k==='/morebtn')return r.end(page('More button',`<ul id=l>${items('mb',1,20)}</ul><button id=n>Load more</button><script>let p=1;n.onclick=async()=>{l.insertAdjacentHTML('beforeend',await(await fetch('/part/mb/'+ ++p)).text());if(p>=3)n.remove()}</script>`));
+ if(k==='/endless')return r.end(page('Endless',`<ul id=l>${items('en',1,40)}</ul><script>let p=2,busy=0;onscroll=async()=>{if(busy||p>=5||scrollY+innerHeight<document.documentElement.scrollHeight-200)return;busy=1;l.insertAdjacentHTML('beforeend',await(await fetch('/part/en/'+ ++p)).text());busy=0}</script>`));
+ if(k==='/app')return r.end(page('App',`<ul id=l>${items('ap',1,20)}</ul><div class=pagination><button id=n>Next</button></div><script>let p=1;n.onclick=async()=>{l.innerHTML=await(await fetch('/part/ap/'+ ++p)).text();if(p>=3)n.disabled=true}</script>`));
+ if(k==='/files')return r.end(page('Files',`<ul>${[1,2,3,4].map(i=>`<li><a href="${i===2?'/get':'/doc/item-'+i}">A thing to read, number ${i}</a></li>`).join('')}</ul>`));
+ if(k==='/get'){r.setHeader('content-disposition','attachment; filename=x.bin');r.setHeader('content-type','application/octet-stream');return r.end('data')}
+ if(k==='/alert')return r.end(page('Alert',`<p>Pop-up page.</p><script>alert('hello');confirm('sure?')</script>`));
+ let a=site(W+q.url);if(Array.isArray(a)){r.statusCode=a[0];a=a[1]}r.end(a.replace('</head>',css+'</head>'))}).listen(48080);
+
+// ---- pretend releases on GitHub
+let latest=null,files={},got=0;
+http.createServer((q,r)=>{if(q.url.endsWith('/latest/download/latest.json')){if(!latest){r.statusCode=404;return r.end()}return r.end(JSON.stringify(latest))}
+ const m=/\/download\/v([\d.]+)\/PageSaver\.exe$/.exec(q.url);if(m&&files[m[1]]){got++;return r.end(files[m[1]])}r.statusCode=404;r.end()}).listen(48081);
+const release=(v,b,sum)=>{files[v]=b;latest={Version:v,Sum:sum||crypto.createHash('sha256').update(b).digest('hex')}};
+
+// ---- the app
+const data=path.join(process.env.LOCALAPPDATA,'Page Saver'),home=path.resolve('out/run'),exe=path.join(home,'PageSaver.exe'),save=path.join(home,'Saved'),key='ps_test'+'0'.repeat(41);
+fs.rmSync(home,{recursive:true,force:true});fs.mkdirSync(save,{recursive:true});fs.copyFileSync(exe0,exe);fs.mkdirSync(data,{recursive:true});
+fs.writeFileSync(path.join(data,'settings.txt'),`folder=${save}\r\nguide=seen\r\nguide2=seen\r\nkey=${key}\r\nwait=0\r\nversion=2.0\r\n`);
+const env={...process.env,PAGESAVER_UPDATES:'http://127.0.0.1:48081/releases'},ps=(s,t=60)=>cp.spawnSync('powershell',['-NoProfile','-Command',s],{encoding:'utf8',timeout:t*1000});
+const open=(...a)=>cp.spawn(exe,a,{env,detached:true,stdio:'ignore'}).unref(),running=()=>+ps("(Get-Process PageSaver -ErrorAction SilentlyContinue | measure).Count").stdout;
+const call=async(m,p,b)=>{const r=await fetch('http://127.0.0.1:47860'+p,{method:m,headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:b&&JSON.stringify(b)});return r.json()};
+const doing=async(o,at='/save')=>{let j=await call('POST',at,{wait_seconds:0,wait:120,...o});return j};
+const shot=n=>ps(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing;$b=[Windows.Forms.SystemInformation]::VirtualScreen;$i=New-Object Drawing.Bitmap $b.Width,$b.Height;$g=[Drawing.Graphics]::FromImage($i);$g.CopyFromScreen($b.X,$b.Y,0,0,$i.Size);$i.Save('${path.join(shots,n+'.png')}')`);
+const press=n=>ps(`Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes;$r=[Windows.Automation.AutomationElement]::RootElement;$b=$r.FindFirst('Descendants',(New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty,'${n}')));if(!$b){'none';exit};$b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke();'pressed'`).stdout.trim();
+const close=()=>ps("Get-Process PageSaver | % { $_.CloseMainWindow() }"),gone=s=>until(()=>running()===0,s),version=async()=>(await call('GET','/')).version;
+const F=(...p)=>path.join(save,...p),has=(f,t)=>fs.existsSync(f)&&fs.readFileSync(f,'utf8').includes(t);
+function zip(f){const b=fs.readFileSync(f),z=[];let i=b.lastIndexOf(Buffer.from('PK\x05\x06','latin1')),n=b.readUInt16LE(i+10),p=b.readUInt32LE(i+16);while(n--){const l=b.readUInt16LE(p+28),at=b.readUInt32LE(p+42);z.push({name:b.toString('utf8',p+46,p+46+l),size:b.readUInt32LE(p+24),at,b});p+=46+l+b.readUInt16LE(p+30)+b.readUInt16LE(p+32)}return z}
+
+(async()=>{
+ open('--quiet');is('starts, and answers',await until(version,60),'no answer');await nap(3);shot('1 started');
+ let j=await doing({url:W+'/next',save_as:['html','pdf','picture'],item_pages:true,max_items:4,excel_list:true,folder_name:'Shop'}),d=fs.existsSync(F('Shop'))?fs.readdirSync(F('Shop')):[];
+ is('four pages and four items',j.pages_saved===4&&j.items_saved===4&&j.items_found===40,JSON.stringify(j)+d);shot('2 saved');
+ const p1=F('Shop','001 - Next shop, page 1');is('html is whole and offline',has(p1+'.html','next item 1<')&&/src="data:image\/svg/.test(fs.readFileSync(p1+'.html','utf8')));
+ is('list opens the saved item',has(p1+'.html','Item%20001%20-%20next%20item%201.html'));is('item page',has(F('Shop','Item 002 - next item 2.html'),'Colour zebra2.'));
+ const pdf=fs.existsSync(p1+'.pdf')?fs.readFileSync(p1+'.pdf'):Buffer.alloc(0);is('pdf',pdf.slice(0,4)+''==='%PDF'&&pdf.length>5000,pdf.length);const png=fs.existsSync(p1+'.png')?fs.readFileSync(p1+'.png'):Buffer.alloc(30);is('picture',png.slice(1,4)+''==='PNG'&&png.readUInt32BE(16)>400,png.length);
+ const x=F('Shop','Excel list.xlsx'),z=fs.existsSync(x)?zip(x):[],m=z.filter(e=>e.name.startsWith('xl/media'));is('excel list with 40 small pictures',m.length===40&&m.every(e=>e.size>600&&e.name.endsWith('.jpeg')),z.map(e=>e.name+':'+e.size).slice(0,12));
+ j=await doing({url:W+'/morebtn',folder_name:'More'});is('load more is one long page',j.pages_saved===1&&has(F('More','001 - More button.html'),'mb item 60<'),JSON.stringify(j));
+ j=await doing({url:W+'/endless',folder_name:'Endless',excel_list:true});is('endless scroll',j.pages_saved===1&&j.items_found===120&&has(F('Endless','001 - Endless.html'),'en item 100<'),JSON.stringify(j));
+ j=await doing({url:W+'/app',folder_name:'App'});is('app with one address',j.pages_saved===3&&has(F('App','003 - App.html'),'ap item 60<'),JSON.stringify(j));
+ j=await doing({url:W+'/nums',folder_name:'Nums',max_pages:2});is('page numbers, with a limit',j.pages_saved===2&&/limit of 2/.test(j.message),JSON.stringify(j));
+ j=await doing({url:W+'/files',folder_name:'Files',item_pages:true});is('a download is passed over',j.items_saved===3&&/1 item couldn't/.test(j.message),JSON.stringify(j));
+ j=await doing({url:W+'/alert',folder_name:'Alert'});is('messages from a site don\'t hold it up',j.pages_saved===1,JSON.stringify(j));
+ j=await doing({url:'http://localhost:48099/x'});is('a site that is down',j.state==='problem',JSON.stringify(j));
+ j=await doing({urls:[W+'/gal',W+'/plain']},'/queue');is('queue',j.jobs.length===2&&j.jobs.every(q=>q.state==='done')&&j.jobs[0].pages_saved===2,JSON.stringify(j));
+ j=await until(async()=>{const s=await call('GET','/search?q=zebra2');return s.found&&s},10);is('search',j&&j.pages.some(p=>/Item 002/.test(p.file)),JSON.stringify(j));
+ j=await call('POST','/watching',{url:W+'/fresh',every_hours:24,name:'Fresh',folder_name:'Fresh',wait_seconds:0});let w=j.site;j=await call('POST',`/watching/${w}/check?wait=120`,{});is('first check takes everything',(await until(async()=>(await call('GET','/jobs/'+j.job)).state==='done',60))&&fs.readdirSync(F('Fresh')).length===25,JSON.stringify(j));
+ set({top:28});j=await call('POST',`/watching/${w}/check?wait=120`,{});is('then only what is new',j.items_saved===3,JSON.stringify(j));
+ const plan=()=>cp.spawnSync('schtasks',['/query','/tn','Page Saver','/xml'],{encoding:'utf8'});is('Windows took the schedule',(await until(()=>plan().status===0,20))&&plan().stdout.includes('--due')&&plan().stdout.includes('PT1H'),plan().stdout+plan().stderr);
+ close();is('closes',await gone(20));
+
+ // the check that Windows starts by itself
+ set({top:30});const wf=path.join(data,'watching.txt');fs.writeFileSync(wf,fs.readFileSync(wf,'utf8').replace(/"next":"[^"]+"/,'"next":"2026-01-01T00:00:00"'));
+ const go=cp.spawnSync('schtasks',['/run','/tn','Page Saver'],{encoding:'utf8'});is('checks while closed, started by Windows',await until(()=>fs.existsSync(F('Fresh 3'))&&fs.readdirSync(F('Fresh 3')).length===2,60),go.stdout+go.stderr+fs.readdirSync(save));
+ await nap(3);shot('3 checked while closed');is('its pop-up closes it',press('Close')==='pressed'&&await gone(20),running());
+ open('--quiet');await until(version,60);await call('DELETE','/watching/'+w);is('schedule goes with the last site',await until(()=>plan().status!==0,20));
+
+ // updates
+ const now=await version(),b=fs.readFileSync(newer);release('97.0',b,'0'.repeat(64));press('Version '+now.replace(/\.0$/,''));await nap(6);is('a wrong download is refused',(await version())===now&&!fs.existsSync(path.join(data,'Update','PageSaver.exe')));
+ release('98.0',b);press('Version '+now.replace(/\.0$/,''));is('finds the new version',await until(()=>fs.existsSync(path.join(data,'Update','PageSaver.exe')),30),got);await nap(1);shot('4 update ready');
+ is('update button',press('Update to 98.0')==='pressed');is('the new version takes over',await until(async()=>(await version())==='98.0.0',60),await version().catch(e=>e));await nap(3);shot('5 updated');is('one copy left',running()===1,running());
+ is('the old one is cleared away',await until(()=>fs.readdirSync(home).filter(f=>/^PageSaver/.test(f)).length===1,30),fs.readdirSync(home));
+ j=await doing({url:W+'/plain',folder_name:'After'});is('still saves after the update',j.pages_saved===1,JSON.stringify(j));
+ release('99.0',fs.readFileSync(path.join(process.env.WINDIR,'System32','where.exe')));press('Version 98.0');await until(()=>got>=3,30);await nap(2);is('press the broken one',press('Update to 99.0')==='pressed');await nap(5);
+ is('a version that doesn\'t start is put back',await until(async()=>(await version())==='98.0.0',90));await nap(3);shot('6 went back');
+ release('99.5',b);press('Version 98.0');await until(()=>got>=4,30);await nap(2);close();is('closing puts the update in',(await gone(20))&&fs.readFileSync(exe).equals(b),fs.readdirSync(home));
+ console.log(ok+' pass, '+bad+' fail');
+})().catch(e=>{console.log('BAD  threw '+e.stack);bad++}).finally(()=>{shot('9 end');ps("Get-Process PageSaver -ErrorAction SilentlyContinue | Stop-Process -Force");cp.spawnSync('schtasks',['/delete','/tn','Page Saver','/f']);process.exit(bad?1:0)});
