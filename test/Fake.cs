@@ -1,9 +1,9 @@
 using System; using System.Collections.Generic; using System.Diagnostics; using System.IO; using System.Text; using System.Threading.Tasks;
 class Fake : IPage {
-    Process p; string addr=""; int status; public bool Broken=false;
-    public Fake(){ p=Process.Start(new ProcessStartInfo("node","../test/driver.js"){RedirectStandardInput=true,RedirectStandardOutput=true,UseShellExecute=false,StandardOutputEncoding=Encoding.UTF8}); p.StandardInput.AutoFlush=true; }
+    Process p; StreamWriter to; string addr=""; int status; public bool Broken=false;
+    public Fake(){ p=Process.Start(new ProcessStartInfo("node","../test/driver.js"){RedirectStandardInput=true,RedirectStandardOutput=true,UseShellExecute=false,StandardOutputEncoding=Encoding.UTF8}); to=new StreamWriter(p.StandardInput.BaseStream,new UTF8Encoding(false)){AutoFlush=true}; }
     readonly System.Threading.SemaphoreSlim one=new System.Threading.SemaphoreSlim(1);
-    public async Task<string> Send(string json){ await one.WaitAsync(); try{ await p.StandardInput.WriteLineAsync(json); string l=await p.StandardOutput.ReadLineAsync(); var m=Json.Map(l); addr=Json.Str(m,"url"); status=(int)Json.Num(m,"status"); return l.Substring(l.IndexOf(",\"r\":")+5).TrimEnd('}')+(l.EndsWith("}}")?"}":""); } finally{one.Release();} }
+    public async Task<string> Send(string json){ await one.WaitAsync(); try{ await to.WriteLineAsync(json); string l=await p.StandardOutput.ReadLineAsync(); var m=Json.Map(l); addr=Json.Str(m,"url"); status=(int)Json.Num(m,"status"); return l.Substring(l.IndexOf(",\"r\":")+5).TrimEnd('}')+(l.EndsWith("}}")?"}":""); } finally{one.Release();} }
     public bool Loading{get{return false;}} public int Status{get{return status;}} public string Failure{get{return null;}} public string Address{get{return addr;}}
     public Task Go(string u){ return Send("{\"do\":\"go\",\"url\":"+Json.Quote(u)+"}"); }
     public Task<string> Js(string c){ return Send("{\"do\":\"js\",\"code\":"+Json.Quote(c)+"}"); }

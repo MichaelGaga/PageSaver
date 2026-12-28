@@ -94,6 +94,7 @@ public class Browser : Panel, IPage {
         if (await Task.WhenAny(t.Task, Task.Delay(60000)) != t.Task) {   // some pages never say they've finished
             done = null; view.CoreWebView2.Stop(); Loading = false;
         }
+        if (Failure != null && Running && !file) await Task.Delay(500);   // a file is known to be one only just after
     }
     public void Open(string url) { try { view.CoreWebView2.Navigate(url); } catch (ArgumentException) { } }
     public void Back() { if (CanBack) view.CoreWebView2.GoBack(); }

@@ -37,7 +37,8 @@ const open=(...a)=>cp.spawn(exe,a,{env,detached:true,stdio:'ignore'}).unref(),ru
 const call=async(m,p,b)=>{const r=await fetch('http://127.0.0.1:47860'+p,{method:m,headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:b&&JSON.stringify(b)});return r.json()};
 const doing=async(o,at='/save')=>{let j=await call('POST',at,{wait_seconds:0,wait:120,...o});return j};
 const shot=n=>ps(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing;$b=[Windows.Forms.SystemInformation]::VirtualScreen;$i=New-Object Drawing.Bitmap $b.Width,$b.Height;$g=[Drawing.Graphics]::FromImage($i);$g.CopyFromScreen($b.X,$b.Y,0,0,$i.Size);$i.Save('${path.join(shots,n+'.png')}')`);
-const press=n=>ps(`Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes;$r=[Windows.Automation.AutomationElement]::RootElement;$b=$r.FindFirst('Descendants',(New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty,'${n}')));if(!$b){'none';exit};$b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke();'pressed'`).stdout.trim();
+// presses a button in any of the app's own windows, by its words; when it isn't there, says what is
+const press=n=>ps(`Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes;$A=[Windows.Automation.AutomationElement];$all=@();foreach($p in Get-Process PageSaver -ErrorAction SilentlyContinue){$c=New-Object Windows.Automation.PropertyCondition($A::ProcessIdProperty,$p.Id);foreach($w in $A::RootElement.FindAll('Children',$c)){foreach($e in $w.FindAll('Descendants',(New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty,[Windows.Automation.ControlType]::Button)))){$all+=($w.Current.Name+' > '+$e.Current.Name+' '+$e.Current.AutomationId);if($e.Current.Name -eq '${n}' -and $e.Current.AutomationId -ne 'Close'){$e.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke();'pressed';exit}}}};$all -join '; '`).stdout.trim();
 const close=()=>ps("Get-Process PageSaver | % { $_.CloseMainWindow() }"),gone=s=>until(()=>running()===0,s),version=async()=>(await call('GET','/')).version;
 const F=(...p)=>path.join(save,...p),has=(f,t)=>fs.existsSync(f)&&fs.readFileSync(f,'utf8').includes(t);
 function zip(f){const b=fs.readFileSync(f),z=[];let i=b.lastIndexOf(Buffer.from('PK\x05\x06','latin1')),n=b.readUInt16LE(i+10),p=b.readUInt32LE(i+16);while(n--){const l=b.readUInt16LE(p+28),at=b.readUInt32LE(p+42);z.push({name:b.toString('utf8',p+46,p+46+l),size:b.readUInt32LE(p+24),at,b});p+=46+l+b.readUInt16LE(p+30)+b.readUInt16LE(p+32)}return z}
@@ -68,16 +69,16 @@ function zip(f){const b=fs.readFileSync(f),z=[];let i=b.lastIndexOf(Buffer.from(
  // the check that Windows starts by itself
  set({top:30});const wf=path.join(data,'watching.txt');fs.writeFileSync(wf,fs.readFileSync(wf,'utf8').replace(/"next":"[^"]+"/,'"next":"2026-01-01T00:00:00"'));
  const go=cp.spawnSync('schtasks',['/run','/tn','Page Saver'],{encoding:'utf8'});is('checks while closed, started by Windows',await until(()=>fs.existsSync(F('Fresh 3'))&&fs.readdirSync(F('Fresh 3')).length===2,60),go.stdout+go.stderr+fs.readdirSync(save));
- await nap(3);shot('3 checked while closed');is('its pop-up closes it',press('Close')==='pressed'&&await gone(20),running());
+ await nap(3);shot('3 checked while closed');j=press('Close');is('its pop-up closes it',j==='pressed'&&await gone(20),j+' '+running());
  open('--quiet');await until(version,60);await call('DELETE','/watching/'+w);is('schedule goes with the last site',await until(()=>plan().status!==0,20));
 
  // updates
  const now=await version(),b=fs.readFileSync(newer);release('97.0',b,'0'.repeat(64));press('Version '+now.replace(/\.0$/,''));await nap(6);is('a wrong download is refused',(await version())===now&&!fs.existsSync(path.join(data,'Update','PageSaver.exe')));
  release('98.0',b);press('Version '+now.replace(/\.0$/,''));is('finds the new version',await until(()=>fs.existsSync(path.join(data,'Update','PageSaver.exe')),30),got);await nap(1);shot('4 update ready');
- is('update button',press('Update to 98.0')==='pressed');is('the new version takes over',await until(async()=>(await version())==='98.0.0',60),await version().catch(e=>e));await nap(3);shot('5 updated');is('one copy left',running()===1,running());
+ j=press('Update to 98.0');is('update button',j==='pressed',j);is('the new version takes over',await until(async()=>(await version())==='98.0.0',60),await version().catch(e=>e));await nap(3);shot('5 updated');is('one copy left',running()===1,running());
  is('the old one is cleared away',await until(()=>fs.readdirSync(home).filter(f=>/^PageSaver/.test(f)).length===1,30),fs.readdirSync(home));
  j=await doing({url:W+'/plain',folder_name:'After'});is('still saves after the update',j.pages_saved===1,JSON.stringify(j));
- release('99.0',fs.readFileSync(path.join(process.env.WINDIR,'System32','where.exe')));press('Version 98.0');await until(()=>got>=3,30);await nap(2);is('press the broken one',press('Update to 99.0')==='pressed');await nap(5);
+ release('99.0',fs.readFileSync(path.join(process.env.WINDIR,'System32','where.exe')));press('Version 98.0');await until(()=>got>=3,30);await nap(2);j=press('Update to 99.0');is('press the broken one',j==='pressed',j);await nap(5);
  is('a version that doesn\'t start is put back',await until(async()=>(await version())==='98.0.0',90));await nap(3);shot('6 went back');
  release('99.5',b);press('Version 98.0');await until(()=>got>=4,30);await nap(2);close();is('closing puts the update in',(await gone(20))&&fs.readFileSync(exe).equals(b),fs.readdirSync(home));
  console.log(ok+' pass, '+bad+' fail');
