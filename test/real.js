@@ -72,6 +72,7 @@ function zip(f){const b=fs.readFileSync(f),z=[];let i=b.lastIndexOf(Buffer.from(
  j=await doing({url:W+'/get'});is('an address that is a file',j.state==='problem'&&/file, not a page/.test(j.message),JSON.stringify(j));
  j=await doing({urls:[W+'/gal',W+'/plain']},'/queue');is('queue',j.jobs.length===2&&j.jobs.every(q=>q.state==='done')&&j.jobs[0].pages_saved===2,JSON.stringify(j));
  j=await until(async()=>{const s=await call('GET','/search?q=zebra2');return s.found&&s},10);is('search',j&&j.pages.some(p=>/Item 002/.test(p.file)),JSON.stringify(j));
+ await require('./control.js')({call,is,W,F,other:path.join(home,'Other')});
  j=await call('POST','/watching',{url:W+'/fresh',every_hours:24,name:'Fresh',folder_name:'Fresh',wait_seconds:0});let w=j.site;j=await call('POST',`/watching/${w}/check?wait=120`,{});is('first check takes everything',(await until(async()=>(await call('GET','/jobs/'+j.job)).state==='done',60))&&fs.readdirSync(F('Fresh')).length===25,JSON.stringify(j));
  set({top:28});j=await call('POST',`/watching/${w}/check?wait=120`,{});is('then only what is new',j.items_saved===3,JSON.stringify(j));
  const plan=()=>cp.spawnSync('schtasks',['/query','/tn','Page Saver','/xml'],{encoding:'utf8'});is('Windows took the schedule',(await until(()=>plan().status===0,20))&&plan().stdout.includes('--due')&&plan().stdout.includes('PT1H'),plan().stdout+plan().stderr);

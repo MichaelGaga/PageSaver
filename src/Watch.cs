@@ -22,6 +22,7 @@ public class Watch {
     public void Done(Runner r, DateTime now) {
         var had = new HashSet<string>(Seen);
         foreach (var i in r.Items) if (i.Saved != null || i.File) { string k = Names.NoHash(i.Url).TrimEnd('/'); if (had.Add(k)) Seen.Add(k); }
+        foreach (string k in r.Skipped) if (had.Add(k)) Seen.Add(k);   // without the words, so never wanted
         if (Seen.Count > 50000) Seen.RemoveRange(0, Seen.Count - 50000);
         if (r.NewPrint != null) Print = r.NewPrint.ToList();
         if (r.ReachedEnd) CaughtUp = true;
@@ -37,13 +38,13 @@ public class Watch {
     public Dictionary<string, object> Pack() {
         var o = Opt;
         return new Dictionary<string, object> { { "id", Id }, { "url", Url }, { "name", Name }, { "hours", Hours }, { "fails", Fails }, { "result", Result }, { "next", T(Next) }, { "last", T(Last) }, { "caught_up", CaughtUp },
-            { "html", o.Html }, { "pdf", o.Pdf }, { "picture", o.Picture }, { "sheet", o.Sheet }, { "way", o.Way.ToString() }, { "pointed", o.Pointed }, { "max", o.Max }, { "max_items", o.MaxItems }, { "wait", o.WaitSeconds }, { "parent", o.Parent }, { "new_folder", o.NewFolder }, { "folder_name", o.FolderName }, { "page_name", o.PageName },
+            { "html", o.Html }, { "pdf", o.Pdf }, { "picture", o.Picture }, { "sheet", o.Sheet }, { "way", o.Way.ToString() }, { "pointed", o.Pointed }, { "words", o.Words }, { "max", o.Max }, { "max_items", o.MaxItems }, { "wait", o.WaitSeconds }, { "parent", o.Parent }, { "new_folder", o.NewFolder }, { "folder_name", o.FolderName }, { "page_name", o.PageName },
             { "print", Print }, { "seen", Seen } };
     }
     public static Watch Unpack(Dictionary<string, object> m) {
         Func<string, int> n = k => (int)Json.Num(m, k); object l; Way way; Enum.TryParse(Json.Str(m, "way"), out way);
         var w = new Watch { Id = n("id"), Url = Json.Str(m, "url"), Name = Json.Str(m, "name"), Hours = Math.Max(1, n("hours")), Fails = n("fails"), Result = Json.Str(m, "result"), Next = T(Json.Str(m, "next")), Last = T(Json.Str(m, "last")), CaughtUp = Json.Yes(m, "caught_up"),
-            Opt = new Options { Html = Json.Yes(m, "html"), Pdf = Json.Yes(m, "pdf"), Picture = Json.Yes(m, "picture"), Sheet = Json.Yes(m, "sheet"), Way = way, Pointed = Json.Str(m, "pointed"), Max = Math.Max(1, n("max")), MaxItems = Math.Max(1, n("max_items")), WaitSeconds = n("wait"), Parent = Json.Str(m, "parent"), NewFolder = Json.Yes(m, "new_folder"), FolderName = Json.Str(m, "folder_name"), PageName = Json.Str(m, "page_name") } };
+            Opt = new Options { Html = Json.Yes(m, "html"), Pdf = Json.Yes(m, "pdf"), Picture = Json.Yes(m, "picture"), Sheet = Json.Yes(m, "sheet"), Way = way, Pointed = Json.Str(m, "pointed"), Words = Json.Str(m, "words"), Max = Math.Max(1, n("max")), MaxItems = Math.Max(1, n("max_items")), WaitSeconds = n("wait"), Parent = Json.Str(m, "parent"), NewFolder = Json.Yes(m, "new_folder"), FolderName = Json.Str(m, "folder_name"), PageName = Json.Str(m, "page_name") } };
         if (m.TryGetValue("seen", out l) && l is List<object>) w.Seen = ((List<object>)l).OfType<string>().ToList();
         if (m.TryGetValue("print", out l) && l is List<object>) w.Print = ((List<object>)l).OfType<double>().Select(d => (int)d).ToList();
         return w;

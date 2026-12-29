@@ -44,6 +44,9 @@ public class Options {
     public bool CaughtUp;                    // everything older is in Seen, so it can stop at the first page with nothing new
     public HashSet<int> LastPrint;           // for a page with no list: what it looked like last time
     public int PersonMinutes;                // how long to wait for someone to do a human check or sign-in; 0 waits as long as it takes
+    public string Words = "";                // only items that hold these words are taken
+    public List<Item> Chosen; public string Title = "";   // these items and nothing else, from a list that was read before, and what that list was called
+    public bool Look;                        // reads the page and says what's on it, and saves nothing
     public Options Copy() { return (Options)MemberwiseClone(); }
 }
 
@@ -61,13 +64,16 @@ public class Runner {
     public readonly List<Item> Items = new List<Item>();
     public List<Saved> All { get { return Pages.Concat(ItemPages).ToList(); } }
     public string SheetFile;
+    public readonly HashSet<string> Skipped = new HashSet<string>();   // items without the words
+    public Dictionary<string, object> WayOn = new Dictionary<string, object>(); public List<object> Buttons = new List<object>();   // what a look found
+    public string ListTitle { get { return listTitle; } }
     public HashSet<int> NewPrint;            // for a page with no list, when it was looked at for changes
     public bool ReachedEnd;                  // saw every page and every item
     public string Count { get { return ItemPages.Count == 0 && Opt.Seen == null ? Many(Pages.Count, "page") : Pages.Count == 0 ? Many(ItemPages.Count, "item") : Many(Pages.Count, "page") + " and " + Many(ItemPages.Count, "item"); } }
     static string Many(int n, string what) { return n + " " + what + (n == 1 ? "" : "s"); }
     readonly List<string> visited = new List<string>();   // every list page it has been on
     readonly HashSet<string> had = new HashSet<string>();
-    string key = "", lastList = ""; int itemAt, itemLimit; bool listOver, away, skipSign, inItems;
+    string key = "", lastList = ""; int itemAt, itemLimit, unseen; bool listOver, away, skipSign, inItems;
     readonly List<HashSet<int>> prints = new List<HashSet<int>>();
     string nextUrl; int limit, number, first = 1; bool loadedAll, moreIsNext, counting;
 
@@ -79,6 +85,9 @@ public class Runner {
     public bool Paused { get { return paused; } set { paused = value; } }
     public void AskStop() { stop = true; }
     public void CarryOn() { carryOn = true; }
+    public string At = ""; public bool Going { get { return visited.Count > 0 || Opt.Chosen != null || Opt.Way == Way.Numbers; } }   // where it was when it ended, and whether it had begun
+    /// The browser has been somewhere else since, so it goes back to the list before carrying on.
+    public void Leave() { away = true; }
     public string Result = ""; public bool CanGoOn, Trouble;
     public static double Speed = 1;   // tests run faster
 
@@ -232,7 +241,7 @@ public class Runner {
         int n = first + number;
         if (Opt.Seen != null) {   // only what's new
             Say("Looking for new items on page " + n);
-            int before = Items.Count, listed = await Gather(n);
+            int before = unseen, listed = await Gather(n);
             if (listed == 0 && visited.Count == 0) {   // no list here, so the page itself is what may have changed
                 NewPrint = print;
                 bool same = Opt.LastPrint != null && Differ(Opt.LastPrint, print) <= Math.Max(2, print.Count / 50);
@@ -241,7 +250,7 @@ public class Runner {
                 throw new Stop(same ? "Nothing changed on this page." : Opt.LastPrint == null ? "Page saved." : "This page changed, so it's saved again.", false, Kind.End);
             }
             Went(print); Added(null);
-            if (Items.Count == before && Opt.CaughtUp) throw new Stop(Items.Count == 0 ? "Nothing new." : "The rest was saved before.", false, Kind.End);
+            if (unseen == before && Opt.CaughtUp) throw new Stop(Items.Count == 0 ? "Nothing new." : "The rest was saved before.", false, Kind.End);
             return;
         }
         await SaveList(info, n);
@@ -262,10 +271,12 @@ public class Runner {
         var m = await AskMap("items(" + Json.Quote(key) + ")");
         object o; m.TryGetValue("items", out o); var list = (o as List<object> ?? new List<object>()).OfType<Dictionary<string, object>>().ToList();
         if (key == "") key = Json.Str(m, "key");
-        var added = new List<Item>(); var boxes = new List<int[]>();
+        var added = new List<Item>(); var words = Library.Words(Opt.Words); var boxes = new List<int[]>();
         foreach (var d in list) {
             string url = Json.Str(d, "url"), k = Names.NoHash(url).TrimEnd('/');
             if (k == "" || !had.Add(k) || Opt.Seen != null && Opt.Seen.Contains(k)) continue;
+            unseen++;
+            if (words.Count > 0) { string all = Json.Str(d, "name") + "\n" + Json.Str(d, "price") + "\n" + Json.Str(d, "more"); if (words.Any(w => all.IndexOf(w, StringComparison.OrdinalIgnoreCase) < 0)) { Skipped.Add(k); continue; } }
             added.Add(new Item { Name = Json.Str(d, "name"), Url = url, Price = Json.Str(d, "price"), Image = Json.Str(d, "image"), More = Json.Str(d, "more"), File = Json.Yes(d, "file"), Page = n, Number = Items.Count + added.Count + 1 });
             object b; d.TryGetValue("box", out b); var box = b as List<object>;
             boxes.Add(box == null || box.Count < 4 ? null : box.Select(x => x is double ? (int)Math.Max(0, Math.Min(1e8, (double)x)) : 0).ToArray());
@@ -443,15 +454,20 @@ public class Runner {
     }
     void Forget() {   // page 1 is about to be saved again, with everything on it
         foreach (var p in Pages) foreach (string f in new[] { p.Html, p.Pdf }.Concat(p.Pictures)) if (f != null) try { File.Delete(In(f)); } catch (IOException) { }
-        Pages.Clear(); prints.Clear(); visited.Clear(); Items.Clear(); had.Clear(); number = 0;
+        Pages.Clear(); prints.Clear(); visited.Clear(); Items.Clear(); had.Clear(); Skipped.Clear(); number = 0;
     }
 
     // ------------------------------------------------------------ the whole run
     /// Runs until the last page, the limit, or Stop. With more, carries on in the same folder after an earlier run.
     public async Task Run(bool more) {
-        paused = carryOn = Trouble = CanGoOn = ReachedEnd = false; Result = "";
+        carryOn = Trouble = CanGoOn = ReachedEnd = false; Result = "";
         limit = more ? visited.Count + Opt.Max : Opt.Max; itemLimit = ItemPages.Count + Opt.MaxItems;
         try {
+            if (Opt.Look) { await LookAt(); ReachedEnd = true; return; }
+            if (Opt.Chosen != null && !listOver) {
+                Items.AddRange(Opt.Chosen.Select(i => new Item { Name = i.Name, Url = i.Url, Price = i.Price, Image = i.Image, More = i.More, File = i.File, Page = i.Page, Number = i.Number, Thumb = i.Thumb }));
+                Site = Names.Host(Items[0].Url); listTitle = Opt.Title; listOver = true;
+            }
             if (!listOver) try { Result = await List(more); listOver = true; } catch (Stop s) {
                 if (s.Kind != Kind.End && s.Kind != Kind.Limit) throw;
                 Result = s.Message; CanGoOn = s.More; listOver = !s.More;
@@ -460,12 +476,20 @@ public class Runner {
             if (Result == "") Result = "That was everything.";
             ReachedEnd = true;
             int missed = Items.Count(i => i.Missed != null);
-            if (Opt.Items && Items.Count == 0 && Opt.Seen == null && Pages.Count > 0) Result += " I couldn't find a list of items on " + (Pages.Count == 1 ? "this page." : "these pages.");
+            if ((Opt.Items || Opt.Sheet) && Items.Count == 0 && Skipped.Count > 0 && Opt.Seen == null) Result += " None of the " + Many(Skipped.Count, "item") + " had those words.";
+            else if (Opt.Items && Items.Count == 0 && Opt.Seen == null && Pages.Count > 0) Result += " I couldn't find a list of items on " + (Pages.Count == 1 ? "this page." : "these pages.");
             else if (missed > 0) Result += " " + Many(missed, "item") + " couldn't be saved.";
         } catch (Stop s) { Result = s.Message; CanGoOn = s.More || !listOver; } catch (Exception e) { Result = "Something went wrong: " + e.Message; Trouble = CanGoOn = true; }
-        stop = false;
+        finally { At = page == null ? "" : page.Address; stop = paused = false; }
         if (All.Count > 1 && Opt.Html) try { await Task.Run(() => Links.Join(Folder, All)); } catch (IOException) { }
         if (Opt.Sheet && Items.Count > 0) try { Place(listTitle); await Task.Run(() => WriteSheet()); } catch (Exception e) { Result += " The Excel list couldn't be written: " + e.Message; Trouble = true; }
+    }
+    /// Reads the page without saving it: the items, the way on it would take, and what else can be pressed.
+    async Task LookAt() {
+        Say("Looking at the page"); await Ready(false); StartUrl = page.Address;
+        WayOn = await FindWay(); Buttons = await Ask("buttons()") as List<object> ?? new List<object>();
+        await Fill(false); await Begin(await AskMap("info()"));
+        await Gather(first); Result = "Looked at the page. Nothing was saved.";
     }
     void WriteSheet() {
         for (int i = 0; ; i++) {
@@ -499,6 +523,6 @@ public class Runner {
             await Fill(false);
             await Take();
         }
-        return Opt.Way == Way.One ? "Page saved." : loadedAll ? "Everything it loaded is saved as one long page." : visited.Count == 1 && Opt.Seen == null ? "Only one page was found. If you can see a Next button, save again with I'll point at the button." : "That was the last page.";
+        return Opt.Way == Way.One ? "Page saved." : visited.Count == 1 && Opt.Way == Way.Pointed && !loadedAll ? "Your button didn't lead to another page, so one page was saved." : loadedAll ? "Everything it loaded is saved as one long page." : visited.Count == 1 && Opt.Seen == null ? "Only one page was found. If you can see a Next button, save again with I'll point at the button." : "That was the last page.";
     }
 }

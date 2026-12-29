@@ -11,7 +11,7 @@ One `PageSaver.exe`, nothing to install.
 - **Queue:** paste many addresses and it works through them all
 - **What's new:** checks a site again by itself and saves only the new items
 - **Search:** finds words in any page you've saved
-- An API and MCP on your own PC, so other programs and AIs can use it
+- An API and MCP on your own PC, so other programs and AIs can look at a page, choose what to save, pause and carry on
 - Updates itself
 
 ## Getting it

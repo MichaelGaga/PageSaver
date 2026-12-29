@@ -305,22 +305,34 @@
     target = null;
     var list = [], best = null, dead = false;
     try { list = Array.prototype.slice.call(document.querySelectorAll(d.path)); } catch (x) { }
-    if (!list.length) list = pressable();
+    if (!list.length && !(d.css && !d.text)) list = pressable();
     list.forEach(function (e) {
-      var s = 0, t = norm(label(e)), h = hints(e)[0] || '';
+      var s = d.css && !d.text ? 3 : 0, t = norm(label(e)), h = hints(e)[0] || '';
       if (d.text && t === d.text) s += 5; else if (d.text && bare(t) === bare(d.text)) s += 4;
-      if (d.hint && h === d.hint) s += 4;
+      if (d.hint && (h === d.hint || h && bare(h) === bare(d.hint))) s += 4;
       if (d.rel && (e.getAttribute('rel') || '') === d.rel) s += 2;
       if (!d.text && !d.hint && list.length === 1) s += 3;
       if (/^\d+$/.test(d.text)) s = 0;
       if (s < 3 || !visible(e)) return;
       if (off(e)) { dead = true; return; }
-      if (!best || s > best.score) best = { e: e, score: s, text: t || h || 'your button', href: link(e) };
+      if (d.css && !d.text && (isNext[bare(t || h)] || NEXTISH.test(bare(t || h)))) s += 1;
+      if (!best || s > best.score || s === best.score && d.css && !d.text) best = { e: e, score: s, text: t || h || 'your button', href: link(e) };   // next to a Previous that looks the same, it's the later one
     });
     if (/^\d+$/.test(d.text)) { var n = findNumber(); if (n.best) return use('number', n.best); }   // pointed at a page number
     if (!best) return { kind: 'end', text: '', href: '' };
     var m = bare(best.text);
     return use(isMore[m] || isWeakMore[m] ? 'more' : 'next', best);
+  };
+  /// What can be pressed here, the likely ways to the next page first: for programs that pick one themselves.
+  P.buttons = function () {
+    var out = [], had = {};
+    pressable().slice(0, 3000).forEach(function (e) {
+      var t = label(e) || hints(e)[0] || ''; if (!t || t.length > 40 || e.closest('[data-page-saver]') || !visible(e)) return;
+      var d = describe(e), w = bare(t), k = t + '\n' + d.path; if (had[k]) return; had[k] = 1;
+      out.push({ text: t, selector: d.path, url: link(e), rank: number(e) || isNext[w] || isMore[w] || NEXTISH.test(w) || ARROW.test(t) || up(e, 6, function (x) { return PAGER.test(names(x)); }) ? 0 : e.tagName !== 'A' || !link(e) ? 1 : 2, at: out.length });
+    });
+    out.sort(function (a, b) { return a.rank - b.rank || a.at - b.at; });
+    return out.slice(0, 60).map(function (o) { return { text: o.text, selector: o.selector, url: o.url }; });
   };
   P.pick = function (on) {
     if (picking) { picking(); picking = null; }

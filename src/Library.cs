@@ -39,9 +39,11 @@ public class Library {
 
     static readonly CompareInfo compare = CultureInfo.InvariantCulture.CompareInfo;
     static int Find(string s, string w, int from = 0) { return s.IndexOf(w, from, StringComparison.OrdinalIgnoreCase); }
+    /// The words to look for. "Words in quotes" stay together.
+    public static List<string> Words(string query) { return Regex.Matches(query ?? "", "\"([^\"]+)\"|([^\\s\"]+)").Cast<Match>().Select(m => (m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value).Trim()).Where(w => w != "").Take(12).ToList(); }
     /// Pages that hold every word. "Words in quotes" have to stand together. Pages whose title matches come first, then the newest.
     public List<Entry> Search(string query, int max, out int total) {
-        var words = Regex.Matches(query ?? "", "\"([^\"]+)\"|([^\\s\"]+)").Cast<Match>().Select(m => (m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value).Trim()).Where(w => w != "").Take(12).ToList();
+        var words = Words(query);
         total = 0; var hits = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase); if (words.Count == 0) return new List<Entry>();
         var quick = words.Select(w => w.Any(c => c == '"' || c == '\\' || c < ' ' || c == '<' || c == ' ') ? null : w).ToList();
         lock (gate) foreach (string line in Lines()) {

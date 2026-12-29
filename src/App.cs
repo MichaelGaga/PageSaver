@@ -17,8 +17,8 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("Page Saver")]
 [assembly: AssemblyCompany("Mike's Modding Workshop")]
 [assembly: AssemblyCopyright("Mike's Modding Workshop")]
-[assembly: AssemblyVersion("2.1.0.0")]
-[assembly: AssemblyFileVersion("2.1.0.0")]
+[assembly: AssemblyVersion("2.2.0.0")]
+[assembly: AssemblyFileVersion("2.2.0.0")]
 
 public class PageSaver : Form {
     readonly Browser web = new Browser();
@@ -199,9 +199,10 @@ public class PageSaver : Form {
         folderName.Parent.Enabled = newFolder; folder.Text = parent; address.Text = Setting("address", "");
         if (Setting("key", "") == "") settings["key"] = Server.NewKey();
         allow.Checked = Setting("api", "1") == "1";
-        actions = new Actions(jobs, () => parent, () => newFolder, watches, library);
+        actions = new Actions(jobs, () => parent, () => newFolder, watches, library, f => (string)Invoke((Func<string>)delegate { parent = f; Placed(); settings["folder"] = parent; Settings.Save(settings); return parent; }));
         jobs.Arrived = () => { try { BeginInvoke((Action)NextJob); } catch (InvalidOperationException) { } };
         jobs.StopRunning = j => { try { BeginInvoke((Action)delegate { if (busy && job == j) runner.AskStop(); else Sites(); }); } catch (InvalidOperationException) { } };
+        jobs.PauseRunning = (j, on) => { try { BeginInvoke((Action)delegate { if (busy && lastJob == j && job == j && runner.Paused != on) Pause(on); }); } catch (InvalidOperationException) { } };
         auto.Checked = true;
 
         EventHandler way = (o, e) => { if (((RadioButton)o).Checked) WayChanged(); };
@@ -215,7 +216,7 @@ public class PageSaver : Form {
         change.Click += delegate { ChooseFolder(); };
         start.Click += delegate { StartRun(false); };
         carry.Click += delegate { if (busy) runner.CarryOn(); else StartRun(true); };
-        pause.Click += delegate { runner.Paused = !runner.Paused; pause.Text = runner.Paused ? "Go on" : "Pause"; if (runner.Paused) Tell("Paused", "Press Go on when you're ready.", Ui.Ink); };
+        pause.Click += delegate { Pause(!runner.Paused); };
         items.CheckedChanged += delegate { WayChanged(); };
         stop.Click += delegate { if (job != null && job.Group > 0) jobs.Hold(job.Group, true); stop.Enabled = pause.Enabled = false; Tell("Stopping", "Finishing the page it's on.", Ui.Ink); runner.AskStop(); };
         openPages.Click += delegate { OpenSaved(runner.All[0]); };
@@ -342,19 +343,25 @@ public class PageSaver : Form {
         try { s.Start(); server = s; linkState.Text = "On. Only programs on this PC that have your key can use it."; linkState.ForeColor = Ui.Good; }
         catch (System.Net.Sockets.SocketException) { linkState.Text = "Not on. Another Page Saver, or another program, is using its place."; linkState.ForeColor = Ui.Bad; }
     }
+    void Pause(bool on) {
+        if (on && job != null && job.StopAsked) return;   // told to stop in the meantime
+        runner.Paused = on; pause.Text = on ? "Go on" : "Pause"; if (on) Tell("Paused", "Press Go on when you're ready.", Ui.Ink);
+        var j = job; if (j != null) { jobs.Set(j, () => { if (j.State == "saving" || j.State == "paused") { j.State = on ? "paused" : "saving"; j.Message = on ? "Paused." : "Carrying on."; } }); Sites(); }
+    }
     async void NextJob() {
         if (busy || closing || putting || !ready && !broken) return;
         var j = jobs.Take();
         if (j == null) { Finished(); if (pressed) PutIn(); return; }
         if (broken) { jobs.Set(j, () => { j.State = "problem"; j.Message = "Page Saver can't show web pages on this PC. Open it to see why."; }); if (!due) jobs.Arrived(); else Close(); return; }
         busy = web.Running = true; job = j; look++; if (picking) StopPicking();   // a site's own messages are answered from the first page on
-        if (j.Watch != null) {
+        if (j.Watch != null || j.Opt.Look) {
             if (kept == null) kept = new Kept { Runner = runner, After = after, Address = shown ? web.Address : null };   // your own page comes back afterwards
-            jobs.Set(j, () => j.Opt = j.Watch.Now());
+            if (j.Watch != null) jobs.Set(j, () => j.Opt = j.Watch.Now());
         }
         Sites();
-        string why = null;
-        try { if (j.Opt.Way != Way.Numbers) { ShowPage(); await web.Go(j.Url); why = web.Failure; } } catch (Exception e) { why = e.Message; }
+        string why = null; bool more = j.More && j.Runner != null; var r0 = j.Runner; j.More = false;
+        if (more) { if (lastRunner != r0 || web.Address != r0.At) r0.Leave(); runner = r0; ShowPage(); list.Set(r0.All); }
+        try { if (more ? !r0.Going : j.Opt.Way != Way.Numbers && j.Opt.Chosen == null) { ShowPage(); await web.Go(j.Url); why = web.Failure; } } catch (Exception e) { why = e.Message; }
         busy = web.Running = false;
         if (closing) { Close(); return; }
         if (why != null) {
@@ -362,7 +369,7 @@ public class PageSaver : Form {
             if (j.Watch != null) watches.Edit(() => j.Watch.Over("The page wouldn't open: " + why, true, DateTime.UtcNow)); Ended(j, null);
             jobs.Arrived(); return;
         }
-        Launch(j.Opt, false);
+        Launch(more ? null : j.Opt, more);
     }
     class Kept { public Runner Runner; public bool After; public string Address; }
     Kept kept; readonly List<KeyValuePair<Job, Runner>> gone = new List<KeyValuePair<Job, Runner>>();   // sites that are over, for one pop-up at the end
@@ -686,7 +693,7 @@ public class PageSaver : Form {
         if (j != null && j.Watch != null) which = "Checking " + Names.Host(j.Url) + ". ";
         var r = runner; string head = "Saving";
         r.Say = t => { if (busy && !r.Paused && !carry.Visible && stop.Enabled) Tell(head, which + t + (t.EndsWith(".") ? "" : "."), Ui.Ink); if (j != null) jobs.Set(j, () => j.Message = t); };
-        Action note1 = () => { if (j != null) { jobs.Set(j, () => { j.Pages = r.Pages.ToList(); j.ItemPages = r.ItemPages.ToList(); j.Items = r.Items.ToList(); j.SheetFile = r.SheetFile; j.Folder = r.Folder ?? ""; j.Full = r.In; }); if (at == 1) Sites(); } };
+        Action note1 = () => { if (j != null) { jobs.Set(j, () => { j.Pages = r.Pages.ToList(); j.ItemPages = r.ItemPages.ToList(); j.Items = r.Items.ToList(); j.SheetFile = r.SheetFile; j.Folder = r.Folder ?? ""; j.Title = r.ListTitle; j.WayOn = r.WayOn; j.Buttons = r.Buttons; if (r.Folder != null) j.Full = r.In; }); if (at == 1) Sites(); } };
         r.Added = p => {
             if (p != null) { Keep(r, p); head = r.Count + " saved"; Tell(head, which + (p.Item || r.Opt.Way == Way.One ? "" : "Looking for the next page."), Ui.Ink); list.Set(r.All); }
             note1();
@@ -699,25 +706,27 @@ public class PageSaver : Form {
             Tell("Over to you", t, Ui.Bad); if (at != 0) Go(0); Ui.Flash(this);
         };
         busy = web.Running = true; look++;
+        bool looking = r.Opt.Look;
         if (j == null || j.Watch == null) after = true;
         if (j == null || at == 0) Go(0);
         if (j != null && j.StopAsked) r.AskStop();
+        bool held = j != null && j.State == "paused";
         Buttons(); pause.Text = "Pause"; pause.Enabled = stop.Enabled = true;
         if (more) head = r.Count + " saved";
-        Tell(head, which + "Starting.", Ui.Ink);
+        Tell(head, which + "Starting.", Ui.Ink); if (held) Pause(true);
         SetThreadExecutionState(0x80000001);   // the PC stays awake until it's done
         await r.Run(more);
         SetThreadExecutionState(0x80000000);
         busy = web.Running = false; carry.Visible = false;
         if (closing) { Close(); return; }
-        if (j != null) { job = null; note1(); jobs.Set(j, () => { j.Message = r.Result; j.State = r.Trouble || r.All.Count == 0 && j.Watch == null ? "problem" : j.StopAsked || !stop.Enabled ? "stopped" : "done"; });
+        if (j != null) { job = null; note1(); jobs.Keep(j, r.CanGoOn && !looking && j.Watch == null ? r : null); jobs.Set(j, () => { j.Message = r.Result; j.State = r.Trouble || r.All.Count == 0 && r.SheetFile == null && j.Watch == null && !(looking && r.ReachedEnd) ? "problem" : j.StopAsked || !stop.Enabled ? "stopped" : "done"; });
             if (j.Watch != null) try { watches.Edit(() => j.Watch.Done(r, DateTime.UtcNow)); } catch (IOException) { }
             Ended(j, r); }
         list.Set(r.All);
         if (r.All.Count == 0 && !r.CanGoOn && r.SheetFile == null) { after = false; if (at == 0) Go(0); Warn(r.Result); }
         else Tell(r.Count + " saved", r.Result, r.Trouble ? Ui.Bad : Ui.Good);
         Buttons(); web.Changed();
-        bool alone = j == null || j.Group == 0 && j.Watch == null;
+        bool alone = !looking && (j == null || j.Group == 0 && j.Watch == null);
         if (alone) { Ui.Flash(this); if (stop.Enabled) PopUp(r); }   // not when you pressed Stop yourself
         else if (!stop.Enabled) gone.RemoveAll(g => g.Key.Group > 0);
         NextJob();

@@ -1,3 +1,2 @@
-- Page Saver now updates itself. Press Update when there's a new version, or just close it, and the next start is the new one.
-- The version is at the top right. Press it to look for a new one.
-- A message that a site puts up no longer holds up a queue or a check.
+- Programs and AIs can control much more: look at a page first, pick which items to save, choose the Next button, pause and carry on, and change the main folder.
+- A save can take only the items with the words you give, and so can a site that's checked by itself. Both are for programs and AIs.

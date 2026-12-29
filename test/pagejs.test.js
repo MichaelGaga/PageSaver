@@ -94,4 +94,12 @@ r=load(`<div class="wrap"><div class="foo"><a class="arrow-link" href="?page=1">
 // blocks
 function b(h,want){const r=load(h).__pageSaver.block();r===want?ok++:(bad++,console.log('BAD block',r,want,h.slice(0,80)))}
 b('<title>Just a moment...</title><p>x</p>','human');b('<form><input name=u><input type=password></form>','signin');b('<p>'+'shop text '.repeat(400)+'</p><div class="g-recaptcha"></div>','');b('<h1>Verify you are human</h1>','human');b('<p>hello</p>','');
+{const P=load(`<nav><a href="/about">About us</a></nav><button id="ok">OK</button><div class="pagination"><a class="fwd" href="?page=2"><svg></svg></a><a class="old" href="?page=2">Older things</a></div>`).__pageSaver;
+ const b=P.buttons(),is=(n,g,m)=>{g?ok++:(bad++,console.log('BAD',n,JSON.stringify(m)))};
+ is('buttons, pager first',b[0].text==='Older things'&&b[1].text==='OK'&&b[2].text==='About us',b);
+ {const u=load('<div><header><a href="/">Home</a></header><p><b>1</b><a href="/l/2">2</a><a href="/l/3">3</a><a href="/l/2">Next</a></p></div>').__pageSaver.buttons();is('numbers before the menu',u.map(x=>x.text).join()==='2,3,Next,Home',u)}
+ const by=(path,text)=>P.findPicked({path,text,hint:text,rel:'',css:path!==''});
+ is('by words',by('','older things').href===S+'/list?page=2',by('','older things'));is('by selector',by('a.fwd','').kind==='next',by('a.fwd',''));is('its own selector',by(b[0].selector,'').kind==='next',b[0]);
+ {const Q=load('<div class="p"><a class="b" href="?page=1">Previous</a><a class="b" href="?page=3">Next</a><a class="b" href="?page=9">Last</a></div>').__pageSaver,q=Q.findPicked({path:'a.b',text:'',hint:'',rel:'',css:true});is('next among alikes',q.href===S+'/list?page=3',q)}
+ is('selector that matches nothing',by('.nope','').kind==='end',0);is('bad selector',by('a[','').kind==='end',0)}
 console.log(ok+' pass, '+bad+' fail');process.exit(bad?1:0);
