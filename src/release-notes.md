@@ -2,3 +2,4 @@
 - Quit at the bottom right shuts it down.
 - While it's by the clock with nothing to do, it updates by itself.
 - Opening it a second time brings up the one that's already open.
+- If a new version can't start, the old one now always comes back.
