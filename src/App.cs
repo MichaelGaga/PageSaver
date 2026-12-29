@@ -88,7 +88,7 @@ public class PageSaver : Form {
         foreach (var s in spots) {
             double x = s.X, w = s.W; int n = Array.IndexOf(limits, s.What as Words);
             if (s.What == found) { x = signed ? 70 : 52; w = (wanted ? 310 : 400) - x; }
-            if (numbers.Checked) { if (n == 0 || s.What == wait.Parent) w = 68; if (n == 2 || s.What == maxItems.Parent) { x = 332; w = 68; } if (n > 2) { x = 98 + (n - 3) * 78; w = 68; } }
+            if (numbers.Checked) { if (n == 0 || s.What == wait.Parent) w = 68; if (n == 2 || s.What == maxItems.Parent) { x = 332; w = n == 2 ? 82 : 68; } if (n > 2) { x = 98 + (n - 3) * 78; w = 68; } }
             int y = Ui.S(own(s.What, s.Y)) - (s.What.Parent == tabs ? Ui.S(62) : down);
             s.What.SetBounds(Ui.S(x), y, Ui.S(w), s.H == 1 ? Math.Max(1, Ui.S(1)) : Ui.S(s.H));
         }
@@ -118,7 +118,7 @@ public class PageSaver : Form {
         open = Dark(Put<FlatBtn>(band, "Open", Wide - Side - 72, 12, 72, 38)); open.Filled = true; open.Anchor = T | R;
         connect = Dark(Put<FlatBtn>(band, "API and AI", 0, 12, 100, 38)); help = Dark(Put<FlatBtn>(band, "Guide", 0, 12, 72, 38)); update = Dark(Put<FlatBtn>(band, "Version " + Updates.Mine, 0, 12, 103, 38));
         Action ends = () => {   // the last three keep to the right, and the version button grows when it has more to say
-            int gap = Ui.S(10), w = Math.Max(Ui.S(103), TextRenderer.MeasureText(update.Text, update.Font, Size.Empty, TextFormatFlags.NoPadding).Width + Ui.S(24)), x = band.Width - Ui.S(20) - w;
+            int gap = Ui.S(10), w = Math.Max(Ui.S(103), TextRenderer.MeasureText(update.Text, update.Font, Size.Empty, TextFormatFlags.NoPadding).Width + Ui.S(16)), x = band.Width - Ui.S(20) - w;
             update.SetBounds(x, update.Top, w, update.Height); help.Left = x -= gap + help.Width; connect.Left = x - gap - connect.Width;
         };
         update.TextChanged += delegate { ends(); }; band.Resize += delegate { ends(); }; ends();
