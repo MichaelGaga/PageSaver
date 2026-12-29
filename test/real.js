@@ -108,7 +108,7 @@ function zip(f){const b=fs.readFileSync(f),z=[];let i=b.lastIndexOf(Buffer.from(
  j=press('Quit');is('quits when portable',j==='pressed'&&await gone(20),j);
  const away=path.resolve('out/another pc'),stick=path.join(away,'PageSaver.exe'),hidden=data+' of the first PC';fs.rmSync(away,{recursive:true,force:true});fs.rmSync(hidden,{recursive:true,force:true});
  is('nothing holds the folder',await until(()=>{fs.renameSync(home,away);return 1},30));await until(()=>{fs.renameSync(data,hidden);return 1},30);
- const from=p=>cp.spawn(p,[],{env,detached:true,stdio:'ignore'}).unref();from(stick);is('opens in another place',await until(opened,90),running());
+ const from=p=>cp.spawn(p,[],{env,detached:true,stdio:'ignore'}).unref();ps('Set-DisplayResolution -Width 1366 -Height 768 -Force');await nap(2);from(stick);is('opens in another place',await until(opened,90),running());await nap(2);await require('./panel.js')({ps,press,is});   // on a small laptop's screen
  j=await call('GET','/search?q=zebra2');is('search finds the pages there',j.found>0&&j.pages.every(p=>p.file.startsWith(away)),JSON.stringify(j).slice(0,400));
  j=await doing({url:W+'/plain',folder_name:'There'});is('saves there',j.pages_saved===1&&j.folder===path.join(away,'Saved','There')&&fs.existsSync(j.folder),JSON.stringify(j));is('leaves nothing on the PC',!fs.existsSync(data));
  press('Quit');await gone(20);
