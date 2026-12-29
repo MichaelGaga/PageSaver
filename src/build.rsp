@@ -5,5 +5,4 @@
 /resource:assets\Microsoft.Web.WebView2.Core.dll,Microsoft.Web.WebView2.Core.dll /resource:assets\Microsoft.Web.WebView2.WinForms.dll,Microsoft.Web.WebView2.WinForms.dll
 /resource:assets\WebView2Loader.dll,WebView2Loader.dll /resource:page.js,page.js /resource:release-notes.md,release-notes.md
 /resource:assets\icon.ico,icon.ico /resource:assets\icon.png,icon.png
-/resource:assets\Inter-Regular.ttf,Inter-Regular.ttf /resource:assets\Inter-Bold.ttf,Inter-Bold.ttf
 /resource:assets\BarlowCondensed-SemiBold.ttf,BarlowCondensed-SemiBold.ttf

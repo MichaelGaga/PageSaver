@@ -34,4 +34,4 @@ The checks are in `test`: `real.js` runs the real app against a made-up site, an
 
 ## Parts by others
 
-[Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), and the fonts Inter and Barlow Condensed. Their licences are in `src/assets`.
+[Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), and the font Barlow Condensed. Their licences are in `src/assets`.

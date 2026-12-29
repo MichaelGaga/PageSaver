@@ -11,10 +11,11 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 public static class Ui {
-    public static readonly Color Ink = Hex("#161616"), Cream = Hex("#f6f5f1"), Dark = Hex("#1d1e20"), Bar = Hex("#111214"),
-        Rule = Hex("#dcdad2"), Grey = Hex("#6b6a65"), Accent = Hex("#8fdcc8"), Good = Hex("#0c4a33"), Bad = Hex("#8c0f25");
+    public static readonly Color Ink = Hex("#161616"), Cream = Hex("#f6f5f1"), Dark = Hex("#1e1f20"), Bar = Hex("#111214"),
+        Rule = Hex("#dcdad2"), Grey = Hex("#6b6a65"), Accent = Hex("#8fdcc8"), White = Color.White, Edge = Hex("#e6e6e6"), Good = Hex("#0c4a33"), Bad = Hex("#8c0f25");
     static readonly PrivateFontCollection fonts = new PrivateFontCollection();
     static float scale = 1;
+    public const int LeastHigh = 772, LeastWide = 1156;   // the smallest window that shows everything, in design pixels
 
     static Color Hex(string s) { return ColorTranslator.FromHtml(s); }
     /// Design pixels to screen pixels.
@@ -27,7 +28,10 @@ public static class Ui {
 
     public static void Start() {
         using (var g = Graphics.FromHwnd(IntPtr.Zero)) scale = g.DpiX / 96f;
-        foreach (string f in new[] { "Inter-Regular.ttf", "Inter-Bold.ttf", "BarlowCondensed-SemiBold.ttf" }) {
+        var area = Screen.PrimaryScreen.WorkingArea;   // on a small screen everything gets a little smaller, so nothing has to hide
+        int high = area.Height - SystemInformation.CaptionHeight - 2 * SystemInformation.FrameBorderSize.Height - 8, wide = area.Width - 2 * SystemInformation.FrameBorderSize.Width;
+        scale = Math.Max(0.6f, Math.Min(scale, Math.Min(high / (float)LeastHigh, wide / (float)LeastWide)));
+        foreach (string f in new[] { "BarlowCondensed-SemiBold.ttf" }) {
             try {
                 byte[] data;
                 using (var s = Asset(f)) using (var m = new MemoryStream()) { s.CopyTo(m); data = m.ToArray(); }
@@ -47,9 +51,22 @@ public static class Ui {
         }
         return new Font("Segoe UI", S(px), bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
     }
-    public static Font Body(double px, bool bold = false) { return Make("Inter", px, bold); }
+    /// Windows' own font. Bold is its semibold.
+    public static Font Body(double px, bool bold = false) {
+        if (bold) { var f = new Font("Segoe UI Semibold", S(px), FontStyle.Regular, GraphicsUnit.Pixel); if (f.Name == "Segoe UI Semibold") return f; f.Dispose(); }
+        return new Font("Segoe UI", S(px), bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
+    }
     public static Font Head(double px) { return Make("Barlow Condensed", px, false); }
 
+    /// A box with round corners, and a thin line around it.
+    public static void Round(Graphics g, Rectangle r, double corner, Color fill, Color line) {
+        g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.Half; float w = Math.Max(1, S(1)), d = S(corner) * 2 - w, x = r.X + w / 2, y = r.Y + w / 2, right = r.Right - w / 2 - d, low = r.Bottom - w / 2 - d;
+        using (var p = new GraphicsPath()) using (var b = new SolidBrush(fill)) using (var l = new Pen(line, w)) {
+            p.AddArc(x, y, d, d, 180, 90); p.AddArc(right, y, d, d, 270, 90); p.AddArc(right, low, d, d, 0, 90); p.AddArc(x, low, d, d, 90, 90); p.CloseFigure();
+            g.FillPath(b, p); g.DrawPath(l, p);
+        }
+        g.SmoothingMode = SmoothingMode.None; g.PixelOffsetMode = PixelOffsetMode.Default;
+    }
     public static void Frame(Graphics g, Rectangle r, Color c, int w) {
         using (var b = new SolidBrush(c)) {
             g.FillRectangle(b, r.X, r.Y, r.Width, w); g.FillRectangle(b, r.X, r.Bottom - w, r.Width, w);
@@ -95,7 +112,7 @@ public static class Ui {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
 }
 
-/// Flat button: outlined, or filled when it's the main one.
+/// Flat button with round corners: outlined, or filled when it's the main one.
 public class FlatBtn : Button {
     public bool Filled, Link;
     public Color Line = Ui.Ink, Back = Ui.Accent;
@@ -111,10 +128,11 @@ public class FlatBtn : Button {
     protected override void OnPaint(PaintEventArgs e) {
         Color line = Enabled ? Line : Ui.Mix(Back, Line, 0.42);
         Color fill = Filled ? line : Back, text = Filled ? Back : line;
-        if (Filled && Back == Ui.Accent) text = Ui.Cream;
+        if (Filled && Back == Ui.Accent) text = Ui.White;
+        Color edge = Back == Ui.Accent && !Filled ? Ui.Mix(Back, Line, 0.22) : line;
         if (Enabled && over && !Link) fill = Filled ? Ui.Mix(fill, Ui.Cream, down ? 0.28 : 0.15) : Ui.Mix(fill, Line, down ? 0.2 : 0.1);
-        e.Graphics.Clear(fill);
-        if (!Link) Ui.Frame(e.Graphics, ClientRectangle, line, Ui.S(2));
+        e.Graphics.Clear(Back);
+        if (!Link) Ui.Round(e.Graphics, ClientRectangle, 8, fill, edge);
         if (Focused && ShowFocusCues) {
             var r = ClientRectangle; r.Inflate(-Ui.S(5), -Ui.S(5));
             Ui.Frame(e.Graphics, r, text, 1);
@@ -132,11 +150,11 @@ public class Choice : RadioButton {
     }
     protected override void OnPaint(PaintEventArgs e) {
         var g = e.Graphics;
-        g.Clear(Ui.Accent); g.SmoothingMode = SmoothingMode.AntiAlias;
-        int s = Ui.S(22), w = Ui.S(2);
-        var o = new Rectangle(w, (Height - s) / 2, s, s);
-        using (var b = new SolidBrush(Ui.Cream)) g.FillEllipse(b, o);
-        using (var p = new Pen(Ui.Ink, w)) g.DrawEllipse(p, o);
+        g.Clear(Ui.Accent); g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.Half;
+        int s = Ui.S(22); float w = Math.Max(1, Ui.S(1));
+        var o = new Rectangle(0, (Height - s) / 2, s, s);
+        using (var b = new SolidBrush(Ui.Cream)) g.FillEllipse(b, o.X + w / 2, o.Y + w / 2, s - w, s - w);
+        using (var p = new Pen(Ui.Ink, w)) g.DrawEllipse(p, o.X + w / 2, o.Y + w / 2, s - w, s - w);
         if (Checked) { var i = o; i.Inflate(-Ui.S(6), -Ui.S(6)); using (var b = new SolidBrush(Ui.Ink)) g.FillEllipse(b, i); }
         var r = new Rectangle(o.Right + Ui.S(10), 0, Width - o.Right - Ui.S(10), Height);
         if (Focused && ShowFocusCues) Ui.Frame(g, new Rectangle(r.X - Ui.S(3), 0, r.Width, r.Height), Ui.Ink, 1);
@@ -152,42 +170,41 @@ public class Tick : CheckBox {
     protected override void OnPaint(PaintEventArgs e) {
         var g = e.Graphics;
         g.Clear(Ui.Accent);
-        int s = Ui.S(24);
-        var box = new Rectangle(Ui.S(2), (Height - s) / 2, s, s);
+        int s = Ui.S(22);
+        var box = new Rectangle(0, (Height - s) / 2, s, s);
         using (var b = new SolidBrush(Checked ? Ui.Ink : Ui.Cream)) g.FillRectangle(b, box);
-        Ui.Frame(g, box, Ui.Ink, Ui.S(2));
+        Ui.Frame(g, box, Ui.Ink, Math.Max(1, Ui.S(1)));
         if (Checked) {
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var p = new Pen(Ui.Cream, Ui.S(3)))
-                g.DrawLines(p, new[] { new PointF(box.X + s * .24f, box.Y + s * .52f), new PointF(box.X + s * .43f, box.Y + s * .70f), new PointF(box.X + s * .77f, box.Y + s * .30f) });
+            using (var p = new Pen(Ui.White, Ui.S(2)))
+                g.DrawLines(p, new[] { new PointF(box.X + s * .21f, box.Y + s * .50f), new PointF(box.X + s * .41f, box.Y + s * .70f), new PointF(box.X + s * .77f, box.Y + s * .33f) });
         }
         var r = new Rectangle(box.Right + Ui.S(10), 0, Width - box.Right - Ui.S(10), Height);
-        if (Focused && ShowFocusCues) { var f = box; f.Inflate(Ui.S(2), Ui.S(2)); Ui.Frame(g, f, Ui.Ink, 1); }
-        Ui.Text(g, Text, Font, r, Ui.Ink, TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+        if (Focused && ShowFocusCues) Ui.Frame(g, new Rectangle(r.X - Ui.S(3), 0, r.Width, r.Height), Ui.Ink, 1);
+        Ui.Text(g, Text, Font, r, Ui.Ink, TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
     }
 }
 
-/// Cream box around a borderless text box, with an ink edge while you type in it.
+/// White box with round corners around a borderless text box, with an ink edge while you type in it.
 public class Field : Panel {
     public readonly TextBox Box = new TextBox();
     public bool Tight;
     public Field() {
-        DoubleBuffered = true; BackColor = Ui.Cream; Cursor = Cursors.IBeam;
-        Box.BorderStyle = BorderStyle.None; Box.Font = Ui.Body(16); Box.BackColor = Ui.Cream; Box.ForeColor = Ui.Ink;
+        DoubleBuffered = true; BackColor = Ui.White; Cursor = Cursors.IBeam;
+        Box.BorderStyle = BorderStyle.None; Box.Font = Ui.Body(16); Box.BackColor = Ui.White; Box.ForeColor = Ui.Ink;
         Controls.Add(Box);
         Box.GotFocus += delegate { Invalidate(); };
         Box.LostFocus += delegate { Invalidate(); };
-        Box.EnabledChanged += delegate { BackColor = Box.BackColor = Box.Enabled ? Ui.Cream : Ui.Mix(Ui.Accent, Ui.Cream, 0.35); Invalidate(); };
         Click += delegate { Box.Focus(); };
     }
     protected override void OnResize(EventArgs e) {
         base.OnResize(e);
-        int pad = Ui.S(Tight || Width < Ui.S(120) ? 8 : 12);
+        int pad = Ui.S(Tight ? 8 : 13);
         Box.SetBounds(pad, (Height - Box.Height) / 2, Math.Max(10, Width - pad * 2), Box.Height);
         Invalidate();
     }
     protected override void OnPaint(PaintEventArgs e) {
-        Ui.Frame(e.Graphics, ClientRectangle, Box.Focused ? Ui.Ink : BackColor, Ui.S(2));
+        e.Graphics.Clear(Parent.BackColor); Ui.Round(e.Graphics, ClientRectangle, 6, Ui.White, Box.Focused ? Ui.Ink : Ui.Edge);
     }
 }
 
@@ -196,13 +213,13 @@ public class Words : Label {
     public bool Boxed, Wrap, Centered, PathText;
     public Words() { AutoSize = false; UseMnemonic = false; DoubleBuffered = true; ForeColor = Ui.Ink; BackColor = Ui.Accent; Font = Ui.Body(15); }
     protected override void OnPaint(PaintEventArgs e) {
-        e.Graphics.Clear(BackColor);
+        e.Graphics.Clear(Boxed ? Parent.BackColor : BackColor);
         var r = ClientRectangle;
-        if (Boxed) { Ui.Frame(e.Graphics, r, Ui.Ink, Ui.S(2)); r.Inflate(-Ui.S(12), 0); }
+        if (Boxed) { Ui.Round(e.Graphics, r, 6, BackColor, Ui.Ink); r.Inflate(-Ui.S(13), 0); }
         bool wrap = Wrap || !Boxed && !Centered && Height > Font.Height * 2;
         Ui.Text(e.Graphics, Text, Font, r, ForeColor, (wrap ? TextFormatFlags.WordBreak : TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis)
             | (wrap ? TextFormatFlags.Top : TextFormatFlags.VerticalCenter) | (PathText ? TextFormatFlags.PathEllipsis : 0)
-            | (Centered ? TextFormatFlags.HorizontalCenter : 0) | (Boxed ? 0 : TextFormatFlags.NoPadding));
+            | (Centered ? TextFormatFlags.HorizontalCenter : 0) | TextFormatFlags.NoPadding);
     }
 }
 
@@ -261,10 +278,10 @@ public class PageList : DataGridView {
         DoubleBuffered = true;
         ReadOnly = true; AllowUserToAddRows = AllowUserToDeleteRows = AllowUserToResizeRows = false; RowHeadersVisible = false;
         MultiSelect = false; SelectionMode = DataGridViewSelectionMode.FullRowSelect; StandardTab = true; ScrollBars = ScrollBars.Vertical;
-        BorderStyle = BorderStyle.None; BackgroundColor = Ui.Cream; GridColor = Ui.Rule;
+        BorderStyle = BorderStyle.None; BackgroundColor = Ui.White; GridColor = Ui.Rule;
         CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal; ColumnHeadersVisible = false; AccessibleName = "Saved pages";
         var cell = DefaultCellStyle;
-        cell.BackColor = Ui.Cream; cell.SelectionBackColor = Ui.Mix(Ui.Cream, Ui.Accent, 0.5); cell.ForeColor = cell.SelectionForeColor = Ui.Ink;
+        cell.BackColor = Ui.White; cell.SelectionBackColor = Ui.Mix(Ui.White, Ui.Accent, 0.5); cell.ForeColor = cell.SelectionForeColor = Ui.Ink;
         cell.Font = Ui.Body(15); cell.Padding = new Padding(Ui.S(6), 0, 0, 0);
         Columns.Add(new DataGridViewTextBoxColumn { Width = Ui.S(52) });
         Columns.Add(new DataGridViewTextBoxColumn { AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill });
@@ -297,8 +314,8 @@ public class CardList : DataGridView {
     public CardList() {
         DoubleBuffered = true; ReadOnly = true; AllowUserToAddRows = AllowUserToDeleteRows = AllowUserToResizeRows = false; RowHeadersVisible = ColumnHeadersVisible = false;
         MultiSelect = false; SelectionMode = DataGridViewSelectionMode.FullRowSelect; StandardTab = true; ScrollBars = ScrollBars.Vertical;
-        BorderStyle = BorderStyle.None; BackgroundColor = Ui.Cream; GridColor = Ui.Rule; CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
-        DefaultCellStyle.BackColor = Ui.Cream; DefaultCellStyle.SelectionBackColor = Ui.Mix(Ui.Cream, Ui.Accent, 0.5); DefaultCellStyle.ForeColor = DefaultCellStyle.SelectionForeColor = Ui.Ink;
+        BorderStyle = BorderStyle.None; BackgroundColor = Ui.White; GridColor = Ui.Rule; CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
+        DefaultCellStyle.BackColor = Ui.White; DefaultCellStyle.SelectionBackColor = Ui.Mix(Ui.White, Ui.Accent, 0.5); DefaultCellStyle.ForeColor = DefaultCellStyle.SelectionForeColor = Ui.Ink;
         Columns.Add(new DataGridViewTextBoxColumn { AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill });
         CellDoubleClick += (o, e) => { if (e.RowIndex >= 0 && e.RowIndex < rows.Count) Chosen(e.RowIndex); };
         KeyDown += (o, e) => { if (e.KeyCode == Keys.Enter && At >= 0) { e.Handled = e.SuppressKeyPress = true; Chosen(At); } };
@@ -325,16 +342,16 @@ public class CardList : DataGridView {
     }
 }
 
-/// A big cream box to paste many lines in.
+/// A big white box to paste many lines in.
 public class Paper : Panel {
     public readonly TextBox Box = new TextBox();
     public Paper() {
-        DoubleBuffered = true; BackColor = Ui.Cream; Box.Multiline = true; Box.WordWrap = false; Box.ScrollBars = ScrollBars.Vertical; Box.AcceptsReturn = true; Box.MaxLength = 2000000;
-        Box.BorderStyle = BorderStyle.None; Box.Font = Ui.Body(15); Box.BackColor = Ui.Cream; Box.ForeColor = Ui.Ink; Controls.Add(Box);
+        DoubleBuffered = true; BackColor = Ui.White; Box.Multiline = true; Box.WordWrap = false; Box.ScrollBars = ScrollBars.Vertical; Box.AcceptsReturn = true; Box.MaxLength = 2000000;
+        Box.BorderStyle = BorderStyle.None; Box.Font = Ui.Body(15); Box.BackColor = Ui.White; Box.ForeColor = Ui.Ink; Controls.Add(Box);
         Box.GotFocus += delegate { Invalidate(); }; Box.LostFocus += delegate { Invalidate(); };
     }
     protected override void OnResize(EventArgs e) { base.OnResize(e); int p = Ui.S(8); Box.SetBounds(p, p, Math.Max(10, Width - p - Ui.S(3)), Math.Max(10, Height - p * 2)); Invalidate(); }
-    protected override void OnPaint(PaintEventArgs e) { Ui.Frame(e.Graphics, ClientRectangle, Box.Focused ? Ui.Ink : BackColor, Ui.S(2)); }
+    protected override void OnPaint(PaintEventArgs e) { e.Graphics.Clear(Parent.BackColor); Ui.Round(e.Graphics, ClientRectangle, 6, Ui.White, Box.Focused ? Ui.Ink : Ui.Edge); }
 }
 
 /// The pop-up in the corner of the screen when a save is over. It stays on top until it's closed, and never takes the keyboard.
@@ -346,7 +363,7 @@ public class DonePopup : Form {
         BackColor = Ui.Ink; DoubleBuffered = true; Size = new Size(Ui.S(390), Ui.S(openPage == null ? 110 : 164));
         Location = new Point(area.Right - Width - Ui.S(16), area.Bottom - Height - Ui.S(16));
         var sign = new Sign { Text = trouble ? "!" : "ok", BackColor = Ui.Ink, ForeColor = Ui.Accent, Bounds = new Rectangle(Ui.S(20), Ui.S(22), Ui.S(24), Ui.S(24)) };
-        var head = new Words { Text = title, Font = Ui.Head(29), BackColor = Ui.Ink, ForeColor = Ui.Cream, Bounds = new Rectangle(Ui.S(56), Ui.S(14), Ui.S(248), Ui.S(38)) };
+        var head = new Words { Text = title, Font = Ui.Body(22, true), BackColor = Ui.Ink, ForeColor = Ui.Cream, Bounds = new Rectangle(Ui.S(56), Ui.S(14), Ui.S(248), Ui.S(38)) };
         var more = new Words { Text = text, Wrap = true, BackColor = Ui.Ink, ForeColor = Ui.Cream, Bounds = new Rectangle(Ui.S(20), Ui.S(58), Ui.S(350), Ui.S(42)) };
         var close = Button("Close", 312, 14, 64, 30); close.Link = true; close.Click += delegate { Close(); };
         Controls.AddRange(new Control[] { sign, head, more, close });
@@ -377,7 +394,7 @@ public class Guide {
     public Guide(Form form, Step[] steps, Action finished) {
         this.form = form; this.steps = steps; this.finished = finished;
         card.BackColor = Ui.Ink; card.Visible = false; card.Size = new Size(Ui.S(370), Ui.S(214));
-        count = Add(Ui.Body(13, true), 16, 18); title = Add(Ui.Head(27), 36, 34); text = Add(Ui.Body(15), 74, 80);
+        count = Add(Ui.Body(13, true), 16, 18); title = Add(Ui.Body(20, true), 36, 34); text = Add(Ui.Body(15), 74, 80);
         var skip = Button("Skip guide", 18, 90, true); back = Button("Back", 186, 74, false); next = Button("Next", 268, 84, false);
         next.Filled = true;
         card.Paint += delegate(object o, PaintEventArgs e) { Ui.Frame(e.Graphics, card.ClientRectangle, Ui.Cream, Ui.S(2)); };
@@ -411,13 +428,13 @@ public class Guide {
         if (steps[at].Last != null) r = Rectangle.Union(r, On(steps[at].Last));
         r.Inflate(Ui.S(6), Ui.S(6));
         int w = Ui.S(3);
-        foreach (var p in ring) p.BackColor = r.Y < Ui.S(60) ? Ui.Accent : Ui.Ink;   // the top strip is dark
+        foreach (var p in ring) p.BackColor = r.Y < Ui.S(54) ? Ui.Accent : Ui.Ink;   // the top strip is dark
         ring[0].SetBounds(r.X, r.Y, r.Width, w); ring[1].SetBounds(r.X, r.Bottom - w, r.Width, w);
         ring[2].SetBounds(r.X, r.Y, w, r.Height); ring[3].SetBounds(r.Right - w, r.Y, w, r.Height);
         int gap = Ui.S(12), y = (steps[at].Under == null ? r.Bottom : On(steps[at].Under).Bottom) + gap;
         if (y + card.Height > form.ClientSize.Height - gap) y = r.Y - gap - card.Height;
         int x = Math.Min(r.X, form.ClientSize.Width - card.Width - Ui.S(30));
-        if (r.X > card.Width + gap * 2 && r.X > form.ClientSize.Width / 2 && r.Y > Ui.S(68)) {   // beside things in the right panel, not over them
+        if (r.X > card.Width + gap * 2 && r.X > form.ClientSize.Width / 2 && r.Y > Ui.S(62)) {   // beside things in the right panel, not over them
             x = Math.Min(r.X, On(t.Parent).X + Ui.S(10)) - gap - card.Width; y = Math.Min(r.Y, form.ClientSize.Height - card.Height - gap);
         }
         card.Location = new Point(Math.Max(Ui.S(30), x), Math.Max(gap, y));

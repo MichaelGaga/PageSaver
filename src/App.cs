@@ -17,8 +17,8 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("Page Saver")]
 [assembly: AssemblyCompany("Mike's Modding Workshop")]
 [assembly: AssemblyCopyright("Mike's Modding Workshop")]
-[assembly: AssemblyVersion("2.4.0.0")]
-[assembly: AssemblyFileVersion("2.4.0.0")]
+[assembly: AssemblyVersion("2.5.0.0")]
+[assembly: AssemblyFileVersion("2.5.0.0")]
 
 public class PageSaver : Form {
     readonly Browser web = new Browser();
@@ -26,10 +26,9 @@ public class PageSaver : Form {
     readonly Panel tabs, setup, run, link, queue, news, search;
     readonly TextBox address, template, from, to, step, max, maxItems, wait, folderName, pageName, many, query;
     readonly Words blank, found, folder, note, big, small, sample, linkState, linkNote, queueNote, newsNote, searchNote;
-    readonly Sign foundSign;
+    readonly Sign foundSign; readonly Panel foot; readonly Panel[] sides; readonly Words[] limits; readonly List<Spot> spots = new List<Spot>();
     readonly RadioButton auto, point, numbers, one; readonly RadioButton[] often;
     readonly Tick html, pdf, picture, allow, eachNew, items, sheet;
-    readonly Panel findBox, numberBox;
     readonly FlatBtn open, back, again, help, act, change, start, pause, stop, carry, openPages, openSheet, openFolder, fresh, connect, update, queueStart, watchAdd, watchNow, watchStop, hitOpen, hitShow;
     readonly FlatBtn[] tab; readonly CardList queueList, watchList, hits;
     readonly PageList list;
@@ -48,7 +47,7 @@ public class PageSaver : Form {
     string pointed = "", parent; volatile bool newFolder = true;
     bool busy, picking, ready, closing;
     Tick toTray, portable; NotifyIcon icon; bool away, leaving; Rectangle home; FormWindowState shape; DateTime rested = DateTime.UtcNow;   // away: closed to the tray, still running. rested: when it last had something to do
-    int look;
+    int look; bool wanted;   // wanted: the button beside what was found is showing
 
     static T Put<T>(Control p, string text, double x, double y, double w, double h) where T : Control, new() {
         T c = new T();
@@ -56,12 +55,47 @@ public class PageSaver : Form {
         p.Controls.Add(c);
         return c;
     }
+    /// A control's place as it was drawn, from the top of the window.
+    class Spot { public Control What; public double X, Y, W, H; }
+    T At<T>(Control p, string text, double x, double y, double w, double h) where T : Control, new() { var c = Put<T>(p, text, x, 0, w, h); spots.Add(new Spot { What = c, X = x, Y = y, W = w, H = h }); return c; }
+    void Line(Panel p, double y) { var l = At<Panel>(p, "", 0, y, Side, 1); l.BackColor = Ui.Ink; }
+    Words Step(Panel p, string n, double y) { var w = At<Words>(p, n, 20, y, 24, 24); w.BackColor = Ui.Ink; w.ForeColor = Ui.White; w.Centered = true; w.Font = Ui.Body(13, true); return w; }
+    Words Head(Panel p, string text, double y) { return Head(At<Words>(p, text, 54, y, 346, 24)); }
+    static Words Head(Words w) { w.Font = Ui.Body(16, true); return w; }
+    static Words Little(Words w) { w.Font = Ui.Body(13); return w; }
     static Words Bold(Words w) { w.Font = Ui.Body(15, true); return w; }
-    static TextBox Small(Control p, string name, double x, double y, double w) {
-        var f = Put<Field>(p, "", x, y, w, 32); f.Tight = true; f.Box.AccessibleName = name; f.Box.Font = Ui.Body(15); return f.Box;
+    TextBox Small(Control p, string name, double x, double y, double w, double h = 36) { var f = At<Field>(p, "", x, y, w, h); f.Tight = w < 100; f.Box.AccessibleName = name; return f.Box; }
+
+    // Empty space that may shrink when the window is lower than it was drawn: from, to, and what has to stay.
+    static readonly double[] soft = { 62, 74, 6, 112, 124, 6, 125, 139, 7, 163, 175, 6, 197, 211, 5, 228, 237, 4, 259, 273, 7, 274, 288, 7, 312, 324, 6, 461, 475, 7, 528, 543, 8, 544, 558, 7, 582, 594, 6, 632, 644, 5, 666, 678, 5, 734, 742, 3, 828, 842, 8, 880, 894, 8 };
+    const double Around = 7;   // what the four ways to the next page can give up together
+    /// Puts everything on the right in its place. Everything stays in sight, however low the window is.
+    void Arrange() {
+        if (sides == null || WindowState == FormWindowState.Minimized) return;
+        double spare = Around; for (int i = 0; i < soft.Length; i += 3) spare += soft[i + 1] - soft[i] - soft[i + 2];
+        double k = Math.Max(0, Math.Min(1, (Ui.S(High) - ClientSize.Height) / (Ui.S(1000) / 1000.0) / spare));
+        Func<double, double> map = y => { double less = y >= 461 ? Around : 0; for (int i = 0; i < soft.Length; i += 3) if (y >= soft[i + 1]) less += soft[i + 1] - soft[i] - soft[i + 2]; return y - less * k; };
+        // the line under the way that's picked, and what goes with it
+        double[] full = auto.Checked ? new[] { 0, 51, 83, 115, 22.0 } : point.Checked ? new[] { 0, 32, 83, 115, 54.0 } : numbers.Checked ? new[] { 0, 26, 52, 115, 79.0 } : new[] { 0, 32, 64, 96, 118.0 };
+        double[] tight = auto.Checked ? new[] { 0, 49, 79, 108, 22.0 } : point.Checked ? new[] { 0, 30, 79, 108, 52.0 } : numbers.Checked ? new[] { 0, 24, 48, 109, 73.0 } : new[] { 0, 30, 60, 90, 112.0 };
+        double top = map(324); Func<int, double> way = i => top + full[i] + (tight[i] - full[i]) * k;
+        Func<Control, double, double> own = (c, y) => c == auto ? way(0) : c == point ? way(1) : c == numbers ? way(2) : c == one ? way(3) : c == found ? way(4) : c == foundSign ? way(4) + 2 : c == act ? way(point.Checked ? 1 : 0) + 3 : c == template.Parent ? way(4) : map(y);
+        int left = ClientSize.Width - Ui.S(Side), down = Ui.S(map(125)), low = ClientSize.Height - Ui.S(38 + 14 - 6 * k), end = low - Ui.S(14 - 6 * k);
+        SuspendLayout();
+        tabs.SetBounds(left, Ui.S(62), Ui.S(Side), down - Ui.S(62)); foot.SetBounds(left, low, Ui.S(Side), Ui.S(38));
+        foreach (var p in sides) p.SetBounds(left, down, Ui.S(Side), end - down);
+        bool signed = foundSign.Text != "";
+        foreach (var s in spots) {
+            double x = s.X, w = s.W; int n = Array.IndexOf(limits, s.What as Words);
+            if (s.What == found) { x = signed ? 70 : 52; w = (wanted ? 310 : 400) - x; }
+            if (numbers.Checked) { if (n == 0 || s.What == wait.Parent) w = 68; if (n == 2 || s.What == maxItems.Parent) { x = 332; w = 68; } if (n > 2) { x = 98 + (n - 3) * 78; w = 68; } }
+            int y = Ui.S(own(s.What, s.Y)) - (s.What.Parent == tabs ? Ui.S(62) : down);
+            s.What.SetBounds(Ui.S(x), y, Ui.S(w), s.H == 1 ? Math.Max(1, Ui.S(1)) : Ui.S(s.H));
+        }
+        ResumeLayout();
     }
 
-    const int Side = 344;   // width of the panel on the right
+    const int Side = 420, Wide = 1356, High = 894;   // the panel on the right, and the window it was drawn for
 
     protected override bool ShowWithoutActivation { get { return quiet || due || away; } }
     protected override CreateParams CreateParams { get { var p = base.CreateParams; if (away) p.ExStyle |= 0x80; return p; } }   // not on the taskbar   // opened by an AI, so it doesn't take the keyboard
@@ -73,132 +107,134 @@ public class PageSaver : Form {
         Text = "Page Saver"; BackColor = Ui.Accent; ForeColor = Ui.Ink; Font = Ui.Body(15);
         AutoScaleMode = AutoScaleMode.None; StartPosition = away ? FormStartPosition.Manual : FormStartPosition.CenterScreen; if (away) Location = Far; DoubleBuffered = true;
         using (var s = Ui.Asset("icon.ico")) Icon = new Icon(s);
-        ClientSize = new Size(Ui.S(1280), Ui.S(740));
+        ClientSize = new Size(Ui.S(Wide), Ui.S(High));
         AnchorStyles T = AnchorStyles.Top, B = AnchorStyles.Bottom, L = AnchorStyles.Left, R = AnchorStyles.Right;
 
         // ------------------------------------------------ top strip
-        var band = Put<Band>(this, "", 0, 0, 1280, 68); band.Anchor = T | L | R;
-        back = Dark(Put<FlatBtn>(band, "Back", 246, 16, 66, 38)); again = Dark(Put<FlatBtn>(band, "Reload", 320, 16, 78, 38));
-        var af = Put<Field>(band, "", 406, 16, 448, 38); af.Anchor = T | L | R; address = af.Box; address.AccessibleName = "Web address";
-        open = Dark(Put<FlatBtn>(band, "Open", 862, 16, 72, 38)); open.Filled = true; open.Anchor = T | R;
-        connect = Dark(Put<FlatBtn>(band, "API and AI", 942, 16, 104, 38)); connect.Anchor = T | R;
-        help = Dark(Put<FlatBtn>(band, "Guide", 1054, 16, 78, 38)); help.Anchor = T | R;
-        update = Dark(Put<FlatBtn>(band, "Version " + Updates.Mine, 1140, 16, 126, 38)); update.Anchor = T | R;
+        const int Strip = 62, Page = Wide - Side - 14;
+        var band = Put<Band>(this, "", 0, 0, Wide, Strip); band.Anchor = T | L | R;
+        back = Dark(Put<FlatBtn>(band, "Back", 246, 12, 66, 38)); again = Dark(Put<FlatBtn>(band, "Reload", 322, 12, 78, 38));
+        var af = Put<Field>(band, "", 410, 12, Wide - Side - 410 - 82, 38); af.Anchor = T | L | R; address = af.Box; address.AccessibleName = "Web address";
+        open = Dark(Put<FlatBtn>(band, "Open", Wide - Side - 72, 12, 72, 38)); open.Filled = true; open.Anchor = T | R;
+        connect = Dark(Put<FlatBtn>(band, "API and AI", 0, 12, 100, 38)); help = Dark(Put<FlatBtn>(band, "Guide", 0, 12, 72, 38)); update = Dark(Put<FlatBtn>(band, "Version " + Updates.Mine, 0, 12, 103, 38));
+        Action ends = () => {   // the last three keep to the right, and the version button grows when it has more to say
+            int gap = Ui.S(10), w = Math.Max(Ui.S(103), TextRenderer.MeasureText(update.Text, update.Font, Size.Empty, TextFormatFlags.NoPadding).Width + Ui.S(24)), x = band.Width - Ui.S(20) - w;
+            update.SetBounds(x, update.Top, w, update.Height); help.Left = x -= gap + help.Width; connect.Left = x - gap - connect.Width;
+        };
+        update.TextChanged += delegate { ends(); }; band.Resize += delegate { ends(); }; ends();
 
         // ------------------------------------------------ the page
-        web.SetBounds(Ui.S(14), Ui.S(82), Ui.S(1280 - Side - 14), Ui.S(740 - 96)); web.Anchor = T | B | L | R;
+        web.SetBounds(Ui.S(14), Ui.S(Strip + 14), Ui.S(Page), Ui.S(High - Strip - 28)); web.Anchor = T | B | L | R;
         Controls.Add(web);
-        blank = Put<Words>(this, "Type a web address at the top and press Open.", 14, 82, 1280 - Side - 14, 740 - 96);
-        blank.Anchor = T | B | L | R; blank.BackColor = Ui.Cream; blank.ForeColor = Ui.Grey; blank.Centered = true; blank.Font = Ui.Body(18); blank.BringToFront();
+        blank = Put<Words>(this, "Type a web address at the top and press Open.", 14, Strip + 14, Page, High - Strip - 28);
+        blank.Anchor = T | B | L | R; blank.BackColor = Ui.White; blank.ForeColor = Ui.Grey; blank.Centered = true; blank.Font = Ui.Body(18); blank.BringToFront();
 
         // ------------------------------------------------ the tabs
-        const int Foot = 34, Down = 112, Tall = 740 - Down - Foot;
-        tabs = Put<Panel>(this, "", 1280 - Side, 68, Side, Down - 68); tabs.Anchor = T | R;
-        tab = new[] { Put<FlatBtn>(tabs, "Save", 16, 8, 62, 32), Put<FlatBtn>(tabs, "Queue", 82, 8, 68, 32), Put<FlatBtn>(tabs, "What's new", 154, 8, 98, 32), Put<FlatBtn>(tabs, "Search", 256, 8, 72, 32) };
+        tabs = Put<Panel>(this, "", Wide - Side, Strip, Side, 63); tabs.Anchor = T | R;
+        tab = new[] { At<FlatBtn>(tabs, "Save", 20, 74, 82, 38), At<FlatBtn>(tabs, "Queue", 108, 74, 83, 38), At<FlatBtn>(tabs, "What's new", 197, 74, 115, 38), At<FlatBtn>(tabs, "Search", 318, 74, 82, 38) };
         for (int i = 0; i < tab.Length; i++) { int k = i; tab[i].Font = Ui.Body(14, true); tab[i].Click += delegate { Go(k); }; }
-        Func<Panel> side = () => { var p = Put<Panel>(this, "", 1280 - Side, Down, Side, Tall); p.Anchor = T | B | R; p.Visible = false; return p; };
-
-        // ------------------------------------------------ under every tab
-        var foot = Put<Panel>(this, "", 1280 - Side, 740 - Foot, Side, Foot); foot.Anchor = B | R;
-        toTray = Put<Tick>(foot, "Close to tray", 16, 0, 138, 28); toTray.Font = Ui.Body(14); toTray.Checked = Setting("tray", "1") == "1";
-        toTray.CheckedChanged += delegate { settings["tray"] = toTray.Checked ? "1" : "0"; Settings.Save(settings); };
-        portable = Put<Tick>(foot, "Portable", 156, 0, 108, 28); portable.Font = Ui.Body(14); portable.Checked = Portable.On;
-        portable.CheckedChanged += delegate { if (portable.Checked != Portable.On) MoveHouse(portable.Checked); };
-        var quit = Put<FlatBtn>(foot, "Quit", 268, 0, 60, 28); quit.Font = Ui.Body(14, true); quit.Click += delegate { Quit(); };
+        Line(tabs, 124);
+        const int Down = 125, Tall = 703;   // Tall: the room between the tabs and the bottom row
+        Func<Panel> side = () => { var p = Put<Panel>(this, "", Wide - Side, Down, Side, Tall); p.Visible = false; return p; };
 
         // ------------------------------------------------ setting up
         setup = side(); setup.Visible = true;
-        var one1 = Bold(Put<Words>(setup, "Save each page as", 16, 4, 312, 20));
-        html = Put<Tick>(setup, "HTML", 16, 25, 92, 28); pdf = Put<Tick>(setup, "PDF", 116, 25, 84, 28); picture = Put<Tick>(setup, "Picture", 206, 25, 116, 28);
-        items = Put<Tick>(setup, "Every item's page", 16, 55, 180, 28); sheet = Put<Tick>(setup, "Excel list", 206, 55, 116, 28);
+        var one0 = Step(setup, "1", 139); Head(setup, "Save each page as", 139);
+        html = At<Tick>(setup, "HTML", 20, 175, 116, 22); pdf = At<Tick>(setup, "PDF", 150, 175, 116, 22); picture = At<Tick>(setup, "Picture", 280, 175, 120, 22);
+        Little(At<Words>(setup, "Also collect", 20, 211, 380, 17));
+        items = At<Tick>(setup, "Every item's page", 20, 237, 210, 22); sheet = At<Tick>(setup, "Excel list", 246, 237, 154, 22);
+        Line(setup, 273);
 
-        var two = Bold(Put<Words>(setup, "Getting to the next page", 16, 88, 190, 26));
-        Put<Words>(setup, "Wait", 212, 86, 36, 30); wait = Small(setup, "Seconds to wait between pages", 248, 86, 40); Put<Words>(setup, "sec", 294, 86, 34, 30);
-        auto = Put<Choice>(setup, "Find it for me", 16, 117, 312, 24);
-        point = Put<Choice>(setup, "I'll point at the button", 16, 141, 312, 24);
-        numbers = Put<Choice>(setup, "Page numbers in the address", 16, 165, 312, 24);
-        one = Put<Choice>(setup, "Just save this page", 16, 189, 312, 24);
+        var two = Step(setup, "2", 288); Head(setup, "Getting to the next page", 288);
+        auto = At<Choice>(setup, "Find it for me", 20, 324, 290, 22);
+        point = At<Choice>(setup, "I'll point at the button", 20, 375, 290, 22);
+        numbers = At<Choice>(setup, "Page numbers in the address", 20, 407, 380, 22);
+        one = At<Choice>(setup, "Just save this page", 20, 439, 380, 22);
+        foundSign = At<Sign>(setup, "", 52, 348, 14, 14); found = Little(At<Words>(setup, "", 52, 346, 348, 17));
+        act = At<FlatBtn>(setup, "Show me", 318, 328, 82, 34); act.Font = Ui.Body(14, true);
+        template = Small(setup, "Address with {page} where the number goes", 20, 403, 380, 32);
+        limits = new[] { "Wait (sec)", "Stop after pages", "Stop after items", "From", "To", "Count by" }.Select((t, i) => Little(At<Words>(setup, t, 20 + i % 3 * 130, 475, 120, 17))).ToArray();
+        wait = Small(setup, "Seconds to wait between pages", 20, 492, 120); max = Small(setup, "Most pages to save", 150, 492, 120); maxItems = Small(setup, "Most items to save", 280, 492, 120);
+        from = Small(setup, "From page", 98, 492, 68); to = Small(setup, "To page", 176, 492, 68); step = Small(setup, "Count by", 254, 492, 68);
+        Line(setup, 543);
 
-        findBox = Put<Panel>(setup, "", 16, 217, 312, 60);
-        foundSign = Put<Sign>(findBox, "", 0, 3, 18, 18);
-        found = Put<Words>(findBox, "", 26, 0, 196, 60); found.Wrap = true;
-        act = Put<FlatBtn>(findBox, "Show me", 226, 0, 86, 32); act.Font = Ui.Body(14, true);
-        numberBox = Put<Panel>(setup, "", 16, 212, 312, 66);
-        template = Small(numberBox, "Address with {page} where the number goes", 0, 0, 312);
-        Put<Words>(numberBox, "From", 0, 34, 40, 32); from = Small(numberBox, "From page", 40, 34, 56);
-        Put<Words>(numberBox, "to", 104, 34, 20, 32); to = Small(numberBox, "To page", 124, 34, 56);
-        Put<Words>(numberBox, "count by", 190, 34, 64, 32); step = Small(numberBox, "Count by", 256, 34, 56);
+        var four = Step(setup, "3", 558); Head(setup, "Save into", 558);
+        folder = At<Words>(setup, "", 20, 594, 288, 36); folder.Boxed = true; folder.BackColor = Ui.White; folder.Font = Ui.Body(16); folder.PathText = true;
+        change = At<FlatBtn>(setup, "Change", 318, 594, 82, 38); change.Font = Ui.Body(14, true);
+        eachNew = At<Tick>(setup, "New folder each time", 20, 644, 380, 22);
+        var five = Bold(At<Words>(setup, "Folder name", 20, 678, 184, 20)); Bold(At<Words>(setup, "Page name", 216, 678, 184, 20));
+        folderName = Small(setup, "Folder name", 20, 698, 184); pageName = Small(setup, "Page name", 216, 698, 184);
+        sample = Little(At<Words>(setup, "", 20, 742, 380, 35)); sample.Wrap = true;
+        note = Little(At<Words>(setup, "", 20, 742, 380, 35)); note.Wrap = true; note.Visible = false; note.BringToFront();
+        note.TextChanged += delegate { note.Visible = note.Text != ""; };   // it takes the place of the line under the names
+        start = At<FlatBtn>(setup, "Start saving", 20, 778, 380, 50); start.Filled = true; start.Font = Ui.Body(18, true);
 
-        Put<Words>(setup, "Stop after", 16, 280, 74, 32); max = Small(setup, "Most pages to save", 90, 280, 50); Put<Words>(setup, "pages,", 146, 280, 50, 32);
-        maxItems = Small(setup, "Most items to save", 200, 280, 58); Put<Words>(setup, "items", 264, 280, 60, 32);
-
-        var four = Bold(Put<Words>(setup, "Save into", 16, 319, 100, 20));
-        eachNew = Put<Tick>(setup, "New folder each time", 122, 314, 206, 28);
-        folder = Put<Words>(setup, "", 16, 343, 220, 34); folder.Boxed = true; folder.BackColor = Ui.Cream; folder.PathText = true;
-        change = Put<FlatBtn>(setup, "Change", 244, 343, 84, 34); change.Font = Ui.Body(14, true);
-
-        var five = Bold(Put<Words>(setup, "Folder name", 16, 382, 150, 20)); Bold(Put<Words>(setup, "Page name", 178, 382, 150, 20));
-        folderName = Small(setup, "Folder name", 16, 403, 150); pageName = Small(setup, "Page name", 178, 403, 150);
-        sample = Put<Words>(setup, "", 16, 438, 312, 36); sample.Wrap = true; sample.Font = Ui.Body(14);
-
-        start = Put<FlatBtn>(setup, "Start saving", 16, 472, 312, 40); start.Filled = true; start.Font = Ui.Body(18, true);
-        note = Put<Words>(setup, "", 16, 514, 312, 34); note.Wrap = true; note.Font = Ui.Body(14);
+        // ------------------------------------------------ under every tab
+        foot = Put<Panel>(this, "", Wide - Side, 842, Side, 38);
+        toTray = Put<Tick>(foot, "Close to tray", 20, 8, 126, 22); toTray.Checked = Setting("tray", "1") == "1";
+        toTray.CheckedChanged += delegate { settings["tray"] = toTray.Checked ? "1" : "0"; Settings.Save(settings); };
+        portable = Put<Tick>(foot, "Portable", 153, 8, 120, 22); portable.Checked = Portable.On;
+        portable.CheckedChanged += delegate { if (portable.Checked != Portable.On) MoveHouse(portable.Checked); };
+        var quit = Put<FlatBtn>(foot, "Quit", 339, 0, 61, 38); quit.Font = Ui.Body(14, true); quit.Click += delegate { Quit(); };
 
         // ------------------------------------------------ saving, and what was saved
         run = side();
-        big = Put<Words>(run, "", 16, 4, 312, 36); big.Font = Ui.Head(29);
-        small = Put<Words>(run, "", 16, 42, 312, 84); small.Wrap = true;
-        list = Put<PageList>(run, "", 16, 130, 312, Tall - 130 - 120); list.Anchor = T | B | L | R;
-        pause = Put<FlatBtn>(run, "Pause", 16, Tall - 112, 152, 44); stop = Put<FlatBtn>(run, "Stop", 176, Tall - 112, 152, 44); stop.Filled = true;
-        carry = Put<FlatBtn>(run, "Carry on", 16, Tall - 60, 312, 44);
-        openPages = Put<FlatBtn>(run, "Open the first page", 16, Tall - 112, 196, 44); openPages.Filled = true;
-        openSheet = Put<FlatBtn>(run, "Excel list", 130, Tall - 112, 100, 44);
-        openFolder = Put<FlatBtn>(run, "Folder", 220, Tall - 112, 108, 44);
-        fresh = Put<FlatBtn>(run, "Save something else", 16, Tall - 60, 196, 44);
+        big = Put<Words>(run, "", 20, 12, 380, 36); big.Font = Ui.Body(24, true);
+        small = Put<Words>(run, "", 20, 52, 380, 84); small.Wrap = true;
+        list = Put<PageList>(run, "", 20, 144, 380, Tall - 144 - 114); list.Anchor = T | B | L | R;
+        pause = Put<FlatBtn>(run, "Pause", 20, Tall - 100, 185, 44); stop = Put<FlatBtn>(run, "Stop", 215, Tall - 100, 185, 44); stop.Filled = true;
+        carry = Put<FlatBtn>(run, "Carry on", 20, Tall - 46, 380, 44);
+        openPages = Put<FlatBtn>(run, "Open the first page", 20, Tall - 100, 240, 44); openPages.Filled = true;
+        openSheet = Put<FlatBtn>(run, "Excel list", 150, Tall - 100, 120, 44);
+        openFolder = Put<FlatBtn>(run, "Folder", 270, Tall - 100, 130, 44);
+        fresh = Put<FlatBtn>(run, "Save something else", 20, Tall - 46, 240, 44);
         foreach (Control c in new Control[] { pause, stop, carry, openPages, openSheet, openFolder, fresh }) { c.Anchor = B | L; c.Visible = false; }
 
         // ------------------------------------------------ many sites
         queue = side();
-        var q1 = Bold(Put<Words>(queue, "Web addresses, one on each line", 16, 4, 312, 20));
-        var paper = Put<Paper>(queue, "", 16, 28, 312, 178); many = paper.Box; many.AccessibleName = "Web addresses, one on each line";
-        var q2 = Put<Words>(queue, "Each one is saved with what's ticked under Save, and gets its own folder.", 16, 212, 312, 40); q2.Wrap = true;
-        queueStart = Put<FlatBtn>(queue, "Save them all", 16, 256, 312, 44); queueStart.Filled = true; queueStart.Font = Ui.Body(18, true);
-        queueNote = Put<Words>(queue, "", 16, 306, 312, 40); queueNote.Wrap = true;
-        queueList = Put<CardList>(queue, "", 16, 350, 312, Tall - 350 - 14); queueList.Lines = 2; queueList.Anchor = T | B | L | R; queueList.AccessibleName = "Sites in the queue";
+        Head(Put<Words>(queue, "Web addresses, one on each line", 20, 14, 380, 24));
+        var paper = Put<Paper>(queue, "", 20, 46, 380, 190); many = paper.Box; many.AccessibleName = "Web addresses, one on each line";
+        var q2 = Little(Put<Words>(queue, "Each one is saved with what's ticked under Save, and gets its own folder.", 20, 244, 380, 36)); q2.Wrap = true;
+        queueStart = Put<FlatBtn>(queue, "Save them all", 20, 288, 380, 50); queueStart.Filled = true; queueStart.Font = Ui.Body(18, true);
+        queueNote = Little(Put<Words>(queue, "", 20, 346, 380, 36)); queueNote.Wrap = true;
+        queueList = Put<CardList>(queue, "", 20, 390, 380, Tall - 390); queueList.Lines = 2; queueList.Anchor = T | B | L | R; queueList.AccessibleName = "Sites in the queue";
 
         // ------------------------------------------------ sites that are checked by themselves
         news = side();
-        var n1 = Bold(Put<Words>(news, "Check a site again by itself", 16, 4, 312, 20));
-        var n2 = Put<Words>(news, "The first time it saves everything, then only new items. " + (Portable.On ? "It checks while Page Saver is open or by the clock." : "It checks even when Page Saver is closed."), 16, 26, 312, 60); n2.Wrap = true;
-        often = new RadioButton[] { Put<Choice>(news, "Every hour", 16, 90, 150, 26), Put<Choice>(news, "Every 6 hours", 172, 90, 156, 26), Put<Choice>(news, "Every day", 16, 118, 150, 26), Put<Choice>(news, "Every week", 172, 118, 156, 26) };
+        Head(Put<Words>(news, "Check a site again by itself", 20, 14, 380, 24));
+        var n2 = Little(Put<Words>(news, "The first time it saves everything, then only new items. " + (Portable.On ? "It checks while Page Saver is open or by the clock." : "It checks even when Page Saver is closed."), 20, 42, 380, 36)); n2.Wrap = true;
+        often = new RadioButton[] { Put<Choice>(news, "Every hour", 20, 90, 180, 22), Put<Choice>(news, "Every 6 hours", 215, 90, 185, 22), Put<Choice>(news, "Every day", 20, 122, 180, 22), Put<Choice>(news, "Every week", 215, 122, 185, 22) };
         often[0].Tag = 1; often[1].Tag = 6; often[2].Tag = 24; often[3].Tag = 168; often[2].Checked = true;
-        watchAdd = Put<FlatBtn>(news, "Check the page that's open", 16, 152, 312, 44); watchAdd.Filled = true; watchAdd.Font = Ui.Body(16, true);
-        newsNote = Put<Words>(news, "", 16, 202, 312, 58); newsNote.Wrap = true;
-        watchList = Put<CardList>(news, "", 16, 264, 312, Tall - 264 - 68); watchList.Lines = 2; watchList.Anchor = T | B | L | R; watchList.AccessibleName = "Sites that are checked";
-        watchNow = Put<FlatBtn>(news, "Check now", 16, Tall - 58, 152, 44); watchStop = Put<FlatBtn>(news, "Stop checking", 176, Tall - 58, 152, 44); watchNow.Anchor = watchStop.Anchor = B | L;
+        watchAdd = Put<FlatBtn>(news, "Check the page that's open", 20, 160, 380, 50); watchAdd.Filled = true; watchAdd.Font = Ui.Body(18, true);
+        newsNote = Little(Put<Words>(news, "", 20, 218, 380, 36)); newsNote.Wrap = true;
+        watchList = Put<CardList>(news, "", 20, 262, 380, Tall - 262 - 54); watchList.Lines = 2; watchList.Anchor = T | B | L | R; watchList.AccessibleName = "Sites that are checked";
+        watchNow = Put<FlatBtn>(news, "Check now", 20, Tall - 44, 185, 44); watchStop = Put<FlatBtn>(news, "Stop checking", 215, Tall - 44, 185, 44); watchNow.Anchor = watchStop.Anchor = B | L;
 
         // ------------------------------------------------ searching what was saved
         search = side();
-        var s1 = Bold(Put<Words>(search, "Search every page you've saved", 16, 4, 312, 20));
-        var qf = Put<Field>(search, "", 16, 28, 312, 40); query = qf.Box; query.AccessibleName = "Words to look for";
-        searchNote = Put<Words>(search, "", 16, 76, 312, 62); searchNote.Wrap = true;
-        hitOpen = Put<FlatBtn>(search, "Open the page", 16, 144, 312, 44); hitOpen.Filled = true; hitShow = Put<FlatBtn>(search, "Show it in its folder", 16, 196, 312, 44);
-        hits = Put<CardList>(this, "", 14, 82, 1280 - Side - 14, 740 - 96); hits.Lines = 2; hits.Anchor = T | B | L | R; hits.Visible = false; hits.AccessibleName = "Pages that were found";
+        Head(Put<Words>(search, "Search every page you've saved", 20, 14, 380, 24));
+        var qf = Put<Field>(search, "", 20, 46, 380, 38); query = qf.Box; query.AccessibleName = "Words to look for";
+        searchNote = Little(Put<Words>(search, "", 20, 92, 380, 54)); searchNote.Wrap = true;
+        hitOpen = Put<FlatBtn>(search, "Open the page", 20, 154, 380, 50); hitOpen.Filled = true; hitOpen.Font = Ui.Body(18, true); hitShow = Put<FlatBtn>(search, "Show it in its folder", 20, 214, 380, 44);
+        hits = Put<CardList>(this, "", 14, Strip + 14, Page, High - Strip - 28); hits.Lines = 2; hits.Anchor = T | B | L | R; hits.Visible = false; hits.AccessibleName = "Pages that were found";
 
         // ------------------------------------------------ other programs and AIs
         link = side();
-        var lh = Put<Words>(link, "API and AI", 16, 4, 312, 36); lh.Font = Ui.Head(29);
-        var lt = Put<Words>(link, "Other programs and AIs on this PC can tell Page Saver what to save.", 16, 42, 312, 42); lt.Wrap = true;
-        allow = Put<Tick>(link, "Let them use it", 16, 88, 312, 32);
-        linkState = Put<Words>(link, "", 16, 124, 312, 42); linkState.Wrap = true;
-        Bold(Put<Words>(link, "For an AI", 16, 172, 312, 20));
-        var forCode = Put<FlatBtn>(link, "Copy for Claude Code", 16, 196, 312, 40); var forDesk = Put<FlatBtn>(link, "Copy for Claude Desktop", 16, 242, 312, 40);
-        Bold(Put<Words>(link, "For your own programs", 16, 294, 312, 20));
-        var forApi = Put<FlatBtn>(link, "Copy an API example", 16, 318, 312, 40);
-        var forKey = Put<FlatBtn>(link, "Copy the key", 16, 364, 152, 40); var newKey = Put<FlatBtn>(link, "Make a new key", 176, 364, 152, 40);
-        linkNote = Put<Words>(link, "", 16, 410, 312, 80); linkNote.Wrap = true;
-        var linkDone = Put<FlatBtn>(link, "Back to saving", 16, 496, 312, 44); linkDone.Filled = true;
-        MinimumSize = SizeFromClientSize(new Size(Ui.S(1080), Ui.S(691)));
+        Head(Put<Words>(link, "API and AI", 20, 14, 380, 24));
+        var lt = Little(Put<Words>(link, "Other programs and AIs on this PC can tell Page Saver what to save.", 20, 42, 380, 36)); lt.Wrap = true;
+        allow = Put<Tick>(link, "Let them use it", 20, 90, 380, 22);
+        linkState = Little(Put<Words>(link, "", 20, 118, 380, 36)); linkState.Wrap = true;
+        Put<Panel>(link, "", 0, 164, Side, 1).BackColor = Ui.Ink;
+        Bold(Put<Words>(link, "For an AI", 20, 180, 380, 20));
+        var forCode = Put<FlatBtn>(link, "Copy for Claude Code", 20, 206, 380, 38); var forDesk = Put<FlatBtn>(link, "Copy for Claude Desktop", 20, 254, 380, 38);
+        Bold(Put<Words>(link, "For your own programs", 20, 308, 380, 20));
+        var forApi = Put<FlatBtn>(link, "Copy an API example", 20, 334, 380, 38);
+        var forKey = Put<FlatBtn>(link, "Copy the key", 20, 382, 185, 38); var newKey = Put<FlatBtn>(link, "Make a new key", 215, 382, 185, 38);
+        linkNote = Little(Put<Words>(link, "", 20, 430, 380, 72)); linkNote.Wrap = true;
+        var linkDone = Put<FlatBtn>(link, "Back to saving", 20, 510, 380, 50); linkDone.Filled = true; linkDone.Font = Ui.Body(18, true);
+
+        sides = new[] { setup, run, queue, news, search, link };
+        MinimumSize = SizeFromClientSize(new Size(Ui.S(Ui.LeastWide), Ui.S(Ui.LeastHigh)));
 
         // ------------------------------------------------ what was used last time
         html.Checked = Setting("html", "1") == "1"; pdf.Checked = Setting("pdf", "1") == "1"; picture.Checked = Setting("picture", "0") == "1";
@@ -207,7 +243,7 @@ public class PageSaver : Form {
         parent = Portable.Folder(Setting("folder", Portable.On ? "" : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Page Saver")));
         eachNew.Checked = newFolder = Setting("newfolder", "1") == "1";
         if (newFolder) parent = Names.Beside(parent, "");
-        folderName.Parent.Enabled = newFolder; folder.Text = parent; address.Text = Setting("address", "");
+        folderName.Enabled = newFolder; folder.Text = parent; address.Text = Setting("address", "");
         if (Setting("key", "") == "") settings["key"] = Server.NewKey();
         allow.Checked = Setting("api", "1") == "1";
         actions = new Actions(jobs, () => parent, () => newFolder, watches, library, f => (string)Invoke((Func<string>)delegate { parent = f; Placed(); settings["folder"] = Portable.Pack(parent); Settings.Save(settings); return parent; }));
@@ -234,7 +270,7 @@ public class PageSaver : Form {
         openSheet.Click += delegate { Launch(runner.SheetFile); };
         openFolder.Click += delegate { Launch(runner.Folder); };
         fresh.Click += delegate { after = false; Go(0); Look(); };
-        eachNew.CheckedChanged += delegate { newFolder = eachNew.Checked; folderName.Parent.Enabled = newFolder; Placed(); Sample(); };
+        eachNew.CheckedChanged += delegate { newFolder = eachNew.Checked; folderName.Enabled = newFolder; Placed(); Sample(); };
         folderName.TextChanged += delegate { Sample(); }; pageName.TextChanged += delegate { Sample(); };
         connect.Click += delegate { linkNote.Text = ""; Go(link.Visible ? 0 : 4); };
         linkDone.Click += delegate { Go(0); };
@@ -272,10 +308,10 @@ public class PageSaver : Form {
 
         guide = new Guide(this, new[] {
             new Guide.Step { Target = af, Last = open, Title = "Open a page", Text = "Type or paste a web address. If the site needs you signed in, sign in on the page here first." },
-            new Guide.Step { Target = one1, Last = picture, Title = "Pick what to save", Text = "HTML is the page as one file that opens offline. PDF is for printing or sending. Picture is one long screenshot." },
+            new Guide.Step { Target = one0, Last = picture, Title = "Pick what to save", Text = "HTML is the page as one file that opens offline. PDF is for printing or sending. Picture is one long screenshot." },
             new Guide.Step { Target = items, Last = sheet, Title = "Get what's on the list too", Text = "Every item's page opens each thing on the list and saves it too. Excel list puts names, links, prices and pictures in one file." },
-            new Guide.Step { Target = two, Last = numberBox, Title = "How it gets to the next page", Text = "It looks for a Next button, page numbers or Load more by itself. If it picks the wrong one, point at the right one." },
-            new Guide.Step { Target = four, Last = change, Title = "Where it goes", Text = "Pick the folder here. Untick New folder each time and the pages go straight into it." },
+            new Guide.Step { Target = two, Last = maxItems.Parent, Title = "How it gets to the next page", Text = "It looks for a Next button, page numbers or Load more by itself. If it picks the wrong one, point at the right one." },
+            new Guide.Step { Target = four, Last = eachNew, Title = "Where it goes", Text = "Pick the folder here. Untick New folder each time and the pages go straight into it." },
             new Guide.Step { Target = five, Last = pageName, Title = "Name them", Text = "The page number goes up by itself. Put # where you want it, or ### for 001. A # in the folder name gives every page its own folder." },
             new Guide.Step { Target = start, Before = () => Go(0), Title = "Start saving", Text = "It saves the page you're on, then every page after it, until the last one or your limit." },
             new Guide.Step { Target = tab[1], Title = "Many sites at once", Text = "Paste as many addresses as you like, and it works through them all.", Before = () => Go(1) },
@@ -289,7 +325,7 @@ public class PageSaver : Form {
             new Guide.Step { Target = tab[3], Title = "New: Search", Text = "Type a word to find it in any page you've saved.", Before = () => Go(3) },
         }, delegate { settings["guide2"] = "seen"; Settings.Save(settings); Go(0); address.Focus(); });
         help.Click += delegate { if (!busy) { after = false; Go(0); guide.Start(); } };
-        HandleCreated += delegate { Ui.DarkTitleBar(this); };
+        HandleCreated += delegate { Ui.DarkTitleBar(this); }; Resize += delegate { Arrange(); };
         FormClosed += delegate { if (newer != null && !putting) try { Updates.Swap(UpdateFile, Settings.Exe); } catch (Exception) { } };   // the next start is the new version
         SizeChanged += delegate { if (due && WindowState != FormWindowState.Minimized && IsHandleCreated && Visible) { due = false; if (icon != null) icon.Visible = true; } };   // you opened it, so it stays
         Shown += delegate { Begin(); };
@@ -339,7 +375,7 @@ public class PageSaver : Form {
     const double Quiet = 10;   // programs may still be reading what was saved
 #endif
 
-    static FlatBtn Dark(FlatBtn b) { b.Line = Ui.Cream; b.Back = Ui.Dark; b.Font = Ui.Body(14, true); return b; }
+    static FlatBtn Dark(FlatBtn b) { b.Line = Ui.White; b.Back = Ui.Dark; b.Font = Ui.Body(14, true); return b; }
     protected override void OnLoad(EventArgs e) {
         base.OnLoad(e);
         var area = Screen.FromControl(this).WorkingArea;   // small laptop screens
@@ -373,7 +409,7 @@ public class PageSaver : Form {
     /// Shows what the files will be called, as you type.
     void Sample() {
         string f = newFolder ? folderName.Text.Trim() : "", p = pageName.Text.Trim();
-        if (f == "" && p == "") { sample.Text = "Leave " + (newFolder ? "them" : "it") + " empty to use the site's names. The page number goes where you put #."; return; }
+        if (f == "" && p == "") { sample.Text = "The page number goes where you put #."; return; }
         Func<int, string> name = n => (f.Contains("#") ? Names.Safe(Names.Counted(f, n, false), 100) + "\\" : "") + (p == "" ? n.ToString("000") + " - site's title" : Names.Safe(Names.Counted(p, n, true), 100));
         sample.Text = (f == "" || f.Contains("#") ? "" : Names.Safe(f, 100) + "\\") + name(1) + ", then " + name(2);
     }
@@ -459,7 +495,7 @@ public class PageSaver : Form {
     static bool Number(TextBox t, int low, int high, out int n) { return int.TryParse(t.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out n) && n >= low && n <= high; }
 
     async void Begin() {
-        Ui.Hint(address, "Type or paste a web address"); Ui.Hint(template, "https://site.com/list?page={page}");
+        Ui.Hint(address, "Type or paste a web address"); Ui.Hint(template, "https://site.com/list?page={page}"); Ui.Hint(folderName, "Site's name"); Ui.Hint(pageName, "Site's name");
         if (!due && !away) { if (Setting("guide", "") != "seen") guide.Start(); else if (Setting("guide2", "") != "seen") whatsNew.Start(); else address.Focus(); }
         try {
             Serve(); Settings.Save(settings);
@@ -665,25 +701,27 @@ public class PageSaver : Form {
     }
 
     // ------------------------------------------------------------ finding the way on, before you start
-    void Found(string text, string sign, Color c) { found.Text = text; found.ForeColor = c; foundSign.Text = sign; foundSign.ForeColor = c; }
+    void Found(string text, string sign, Color c) { found.Text = text; found.ForeColor = c; foundSign.Text = sign; foundSign.ForeColor = c; foundSign.Visible = sign != "" && !numbers.Checked; Arrange(); }
     void WayChanged() {
-        findBox.Visible = !numbers.Checked; numberBox.Visible = numbers.Checked;
+        bool n = numbers.Checked; found.Visible = !n; template.Parent.Visible = from.Parent.Visible = to.Parent.Visible = step.Parent.Visible = n; max.Parent.Visible = !n;
+        for (int i = 1; i < limits.Length; i++) if (i != 2) limits[i].Visible = i > 2 == n;
+        limits[2].Text = n ? "Most items" : "Stop after items";
         max.Enabled = !numbers.Checked && !one.Checked; wait.Enabled = !one.Checked || items.Checked; maxItems.Enabled = items.Checked;
         act.Text = point.Checked ? "Point" : "Show me";
-        act.Visible = point.Checked;
+        act.Visible = wanted = point.Checked;
         note.Text = "";
         if (picking) StopPicking();
-        Look();
+        foundSign.Visible = !n && foundSign.Text != ""; Arrange(); Look();
     }
     /// Says what it would do with the page that's open.
     async void Look() {
         int mine = ++look;
-        if (one.Checked) { act.Visible = false; Found("Only the page you see is saved.", "", Ui.Ink); return; }
-        if (!shown) { act.Visible = false; Found(point.Checked ? "Open a page first, then press Point." : "Open a page and I'll look.", "", Ui.Ink); return; }
+        if (one.Checked) { act.Visible = wanted = false; Found("Only the page you see is saved.", "", Ui.Ink); return; }
+        if (!shown) { act.Visible = wanted = false; Found(point.Checked ? "Open a page first, then press Point." : "Open a page and I'll look.", "", Ui.Ink); return; }
         if (point.Checked) {
-            act.Visible = true;
-            if (pointed == "") { Found("Press Point, then click the Next button on the page.", "", Ui.Ink); return; }
-        } else act.Visible = false;
+            act.Visible = wanted = true;
+            if (pointed == "") { Found("Press Point, then click the button.", "", Ui.Ink); return; }
+        } else act.Visible = wanted = false;
         if (auto.Checked) Found("Looking for the next page…", "", Ui.Ink);
         try {
             for (int i = 0; i < 4; i++) {   // some pages fill in late
@@ -702,13 +740,13 @@ public class PageSaver : Form {
                 string kind = Json.Str(w, "kind"), text = Json.Str(w, "text");
                 if (kind == "none" && i < 3) { if (i == 1) Found("No page buttons so far…", "", Ui.Ink); continue; }
                 bool pressed = kind == "next" || kind == "number" || kind == "more";
-                if (auto.Checked) act.Visible = pressed;
+                if (auto.Checked) act.Visible = wanted = pressed;
                 if (kind == "next") Found(point.Checked ? "Using your button: " + text : (text.Trim(' ', '>', '»', '›', '→').ToLowerInvariant() == "next" ? "Found the Next button." : "Found this button: " + text), "ok", Ui.Good);
                 else if (kind == "number") Found("Found page numbers. The next one is " + text + ".", "ok", Ui.Good);
-                else if (kind == "more") Found("Found " + text + ". It saves as one long page.", "ok", Ui.Good);
+                else if (kind == "more") Found("Found " + text + ", saved as one page.", "ok", Ui.Good);
                 else if (kind == "head") Found("Found the next page.", "ok", Ui.Good);
                 else if (kind == "end") Found(point.Checked ? "Your button isn't on this page." : "This looks like the last page.", "!", Ui.Ink);
-                else Found("No page buttons found. If you can see one, pick I'll point at the button.", "!", Ui.Ink);
+                else Found("No page buttons. Pick I'll point at the button.", "!", Ui.Ink);
                 return;
             }
         } catch (Exception) { }   // the page closed or moved on, and Look runs again when the next one is in
@@ -828,13 +866,13 @@ public class PageSaver : Form {
         pause.Visible = stop.Visible = busy;
         bool any = runner != null && runner.All.Count > 0, pages = any && Actions.Best(runner.All[0]) != null, excel = runner != null && runner.SheetFile != null;
         openPages.Visible = !busy && pages; openFolder.Visible = !busy && (any || excel); openSheet.Visible = !busy && excel;
-        openPages.Text = excel ? "First page" : "Open the first page"; openPages.Width = Ui.S(excel ? 110 : 196);
-        openSheet.SetBounds(Ui.S(pages ? 132 : 16), openSheet.Top, Ui.S(pages ? 100 : 196), openSheet.Height); openFolder.SetBounds(Ui.S(excel && pages ? 238 : 220), openFolder.Top, Ui.S(excel && pages ? 90 : 108), openFolder.Height);
+        openPages.Text = excel ? "First page" : "Open the first page"; openPages.Width = Ui.S(excel ? 134 : 240);
+        openSheet.SetBounds(Ui.S(pages ? 164 : 20), openSheet.Top, Ui.S(pages ? 120 : 240), openSheet.Height); openFolder.SetBounds(Ui.S(excel && pages ? 294 : 270), openFolder.Top, Ui.S(excel && pages ? 106 : 130), openFolder.Height);
         fresh.Visible = !busy;
         bool go = !busy && runner != null && runner.CanGoOn;
         carry.Visible = go; carry.Text = "Carry on";
-        fresh.Width = Ui.S(go ? 196 : 312);
-        carry.SetBounds(Ui.S(go ? 220 : 16), carry.Top, Ui.S(go ? 108 : 312), carry.Height);
+        fresh.Width = Ui.S(go ? 240 : 380);
+        carry.SetBounds(Ui.S(go ? 270 : 20), carry.Top, Ui.S(go ? 130 : 380), carry.Height);
     }
     [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);
 }

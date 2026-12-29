@@ -47,7 +47,8 @@ const F=(...p)=>path.join(save,...p),has=(f,t)=>fs.existsSync(f)&&fs.readFileSyn
 function zip(f){const b=fs.readFileSync(f),z=[];let i=b.lastIndexOf(Buffer.from('PK\x05\x06','latin1')),n=b.readUInt16LE(i+10),p=b.readUInt32LE(i+16);while(n--){const l=b.readUInt16LE(p+28),at=b.readUInt32LE(p+42);z.push({name:b.toString('utf8',p+46,p+46+l),size:b.readUInt32LE(p+24),at,b});p+=46+l+b.readUInt16LE(p+30)+b.readUInt16LE(p+32)}return z}
 
 (async()=>{
- open('--quiet');is('starts, and answers',await until(version,60),'no answer');await nap(3);shot('1 started');
+ ps('Set-DisplayResolution -Width 1920 -Height 1080 -Force');await nap(2);   // where Windows lets it
+ open('--quiet');is('starts, and answers',await until(version,60),'no answer');await nap(3);shot('1 started');await require('./panel.js')({ps,press,is});
  // updates
  const now=await version(),b=fs.readFileSync(newer);release('97.0',b,'0'.repeat(64));press('Version '+now.replace(/\.0$/,''));await nap(6);is('a wrong download is refused',(await version())===now&&!fs.existsSync(path.join(data,'Update','PageSaver.exe')));
  release('98.0',b);press('Version '+now.replace(/\.0$/,''));is('finds the new version',await until(()=>fs.existsSync(path.join(data,'Update','PageSaver.exe')),30),got);await nap(1);shot('4 update ready');

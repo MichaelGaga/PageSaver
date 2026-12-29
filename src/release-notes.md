@@ -1,4 +1,3 @@
-- Portable, at the bottom right, keeps everything in a folder next to PageSaver.exe, so it runs from a USB stick.
-- It takes your settings, search list, checked sites and sign-ins along, and new pages are saved there too. On another PC you sign in to your sites once more.
-- While it's portable, sites are checked only while Page Saver is open or by the clock.
-- Untick it to move everything back to the PC you're on.
+- A new side panel: three clear steps, bigger boxes to type in, and the same look in every tab.
+- The names of the folder and the pages show what they'll be when you leave them empty.
+- On a small screen everything gets a little smaller, so all of it stays in sight.
