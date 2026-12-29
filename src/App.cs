@@ -742,7 +742,7 @@ public class PageSaver : Form {
                 bool pressed = kind == "next" || kind == "number" || kind == "more";
                 if (auto.Checked) act.Visible = wanted = pressed;
                 if (kind == "next") Found(point.Checked ? "Using your button: " + text : (text.Trim(' ', '>', '»', '›', '→').ToLowerInvariant() == "next" ? "Found the Next button." : "Found this button: " + text), "ok", Ui.Good);
-                else if (kind == "number") Found("Found page numbers. The next one is " + text + ".", "ok", Ui.Good);
+                else if (kind == "number") Found("Found page numbers. Next is " + text + ".", "ok", Ui.Good);
                 else if (kind == "more") Found("Found " + text + ", saved as one page.", "ok", Ui.Good);
                 else if (kind == "head") Found("Found the next page.", "ok", Ui.Good);
                 else if (kind == "end") Found(point.Checked ? "Your button isn't on this page." : "This looks like the last page.", "!", Ui.Ink);
