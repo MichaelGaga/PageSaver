@@ -511,7 +511,8 @@ public class PageSaver : Form {
         if (icon != null) icon.Visible = false;
         Hide(); web.Dispose(); Program.LetGo();   // the new one needs the web page part, the API's place and the name
         if (!await Task.Run(() => Updates.Start(me, 45, away ? " --tray" : ""))) {
-            try { Updates.Back(old, me); settings["badupdate"] = v; Settings.Save(settings); Process.Start(new ProcessStartInfo(me, "--wentback" + (away ? " --tray" : "")) { UseShellExecute = false }); } catch (Exception) { }
+            try { settings["badupdate"] = v; Settings.Save(settings); } catch (Exception) { }
+            string how = "--wentback" + (away ? " --tray" : ""); await Task.Run(() => { try { Updates.Back(old, me, how); } catch (Exception) { } });
         }
         busy = false; closing = true; Close(); Application.Exit();
     }

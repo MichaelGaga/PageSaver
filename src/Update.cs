@@ -63,12 +63,24 @@ public static class Updates {
         try { File.Move(me + ".new", me); } catch (Exception) { File.Move(old, me); throw; }
         return old;
     }
-    public static void Back(string old, string me) { File.Delete(me); File.Move(old, me); }
+    /// Keeps trying for a while: a virus checker can hold on to a new program for some seconds.
+    static T Tried<T>(int seconds, Func<T> what) {
+        for (int i = 0; ; i++) try { return what(); } catch (Exception e) { if (i >= seconds * 4 || !(e is IOException || e is UnauthorizedAccessException || e is System.ComponentModel.Win32Exception)) throw; Thread.Sleep(250); }
+    }
+    /// Puts the old version back where it was and starts it. When it can't get its place back, it starts from where it is.
+    public static void Back(string old, string me, string how) {
+        try {
+            Tried(20, () => { if (File.Exists(me)) try { File.Delete(me); } catch (Exception) { File.Move(me, me + ".old" + DateTime.Now.Ticks % 100000); } return 0; });   // what can't be deleted can often still be renamed
+            Tried(20, () => { File.Move(old, me); return 0; });
+        } catch (Exception) { if (!File.Exists(old)) throw; me = old; }
+        Tried(20, () => Process.Start(new ProcessStartInfo(me, how) { UseShellExecute = false })).Dispose();
+    }
     /// Starts the new version and waits until its window is up. False when it never came.
     public static bool Start(string exe, int seconds, string how) {
         using (var up = new EventWaitHandle(false, EventResetMode.ManualReset, Started)) {
             up.Reset();
-            using (var p = Process.Start(new ProcessStartInfo(exe, "--updated" + how) { UseShellExecute = false })) {
+            Process begun; try { begun = Tried(5, () => Process.Start(new ProcessStartInfo(exe, "--updated" + how) { UseShellExecute = false })); } catch (Exception) { return false; }   // not a program that this PC can run
+            using (var p = begun) {
                 for (int i = 0; i < seconds * 4; i++) { if (up.WaitOne(250)) return true; if (p.HasExited) return false; }
                 try { p.Kill(); p.WaitForExit(5000); } catch (Exception) { }
                 return false;
