@@ -100,11 +100,11 @@ public class PageSaver : Form {
 
         // ------------------------------------------------ under every tab
         var foot = Put<Panel>(this, "", 1280 - Side, 740 - Foot, Side, Foot); foot.Anchor = B | R;
-        toTray = Put<Tick>(foot, "Close to tray", 16, 0, 132, 28); toTray.Checked = Setting("tray", "1") == "1";
+        toTray = Put<Tick>(foot, "Close to tray", 16, 0, 138, 28); toTray.Font = Ui.Body(14); toTray.Checked = Setting("tray", "1") == "1";
         toTray.CheckedChanged += delegate { settings["tray"] = toTray.Checked ? "1" : "0"; Settings.Save(settings); };
-        portable = Put<Tick>(foot, "Portable", 152, 0, 104, 28); portable.Checked = Portable.On;
+        portable = Put<Tick>(foot, "Portable", 156, 0, 108, 28); portable.Font = Ui.Body(14); portable.Checked = Portable.On;
         portable.CheckedChanged += delegate { if (portable.Checked != Portable.On) MoveHouse(portable.Checked); };
-        var quit = Put<FlatBtn>(foot, "Quit", 262, 0, 66, 28); quit.Font = Ui.Body(14, true); quit.Click += delegate { Quit(); };
+        var quit = Put<FlatBtn>(foot, "Quit", 268, 0, 60, 28); quit.Font = Ui.Body(14, true); quit.Click += delegate { Quit(); };
 
         // ------------------------------------------------ setting up
         setup = side(); setup.Visible = true;
