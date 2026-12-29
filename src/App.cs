@@ -17,8 +17,8 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("Page Saver")]
 [assembly: AssemblyCompany("Mike's Modding Workshop")]
 [assembly: AssemblyCopyright("Mike's Modding Workshop")]
-[assembly: AssemblyVersion("2.2.0.0")]
-[assembly: AssemblyFileVersion("2.2.0.0")]
+[assembly: AssemblyVersion("2.3.0.0")]
+[assembly: AssemblyFileVersion("2.3.0.0")]
 
 public class PageSaver : Form {
     readonly Browser web = new Browser();
@@ -47,6 +47,7 @@ public class PageSaver : Form {
     readonly bool quiet, first; bool due;   // due: Windows started it to check sites, so it stays out of the way and closes by itself
     string pointed = "", parent; volatile bool newFolder = true;
     bool busy, picking, ready, closing;
+    Tick toTray; NotifyIcon icon; bool away, leaving; Rectangle home; FormWindowState shape; DateTime rested = DateTime.UtcNow;   // away: closed to the tray, still running. rested: when it last had something to do
     int look;
 
     static T Put<T>(Control p, string text, double x, double y, double w, double h) where T : Control, new() {
@@ -62,13 +63,15 @@ public class PageSaver : Form {
 
     const int Side = 344;   // width of the panel on the right
 
-    protected override bool ShowWithoutActivation { get { return quiet || due; } }   // opened by an AI, so it doesn't take the keyboard
+    protected override bool ShowWithoutActivation { get { return quiet || due || away; } }
+    protected override CreateParams CreateParams { get { var p = base.CreateParams; if (away) p.ExStyle |= 0x80; return p; } }   // not on the taskbar   // opened by an AI, so it doesn't take the keyboard
 
-    public PageSaver(bool quiet, bool due, bool first) {
+    public PageSaver(bool quiet, bool due, bool first, bool away) {
+        this.away = away;
         this.quiet = quiet; this.due = due; this.first = first; if (due) WindowState = FormWindowState.Minimized;
         using (var s = new StreamReader(Ui.Asset("page.js"), Encoding.UTF8)) lib = s.ReadToEnd();
         Text = "Page Saver"; BackColor = Ui.Accent; ForeColor = Ui.Ink; Font = Ui.Body(15);
-        AutoScaleMode = AutoScaleMode.None; StartPosition = FormStartPosition.CenterScreen; DoubleBuffered = true;
+        AutoScaleMode = AutoScaleMode.None; StartPosition = away ? FormStartPosition.Manual : FormStartPosition.CenterScreen; if (away) Location = Far; DoubleBuffered = true;
         using (var s = Ui.Asset("icon.ico")) Icon = new Icon(s);
         ClientSize = new Size(Ui.S(1280), Ui.S(740));
         AnchorStyles T = AnchorStyles.Top, B = AnchorStyles.Bottom, L = AnchorStyles.Left, R = AnchorStyles.Right;
@@ -89,11 +92,17 @@ public class PageSaver : Form {
         blank.Anchor = T | B | L | R; blank.BackColor = Ui.Cream; blank.ForeColor = Ui.Grey; blank.Centered = true; blank.Font = Ui.Body(18); blank.BringToFront();
 
         // ------------------------------------------------ the tabs
-        const int Down = 112, Tall = 740 - Down;
+        const int Foot = 34, Down = 112, Tall = 740 - Down - Foot;
         tabs = Put<Panel>(this, "", 1280 - Side, 68, Side, Down - 68); tabs.Anchor = T | R;
         tab = new[] { Put<FlatBtn>(tabs, "Save", 16, 8, 62, 32), Put<FlatBtn>(tabs, "Queue", 82, 8, 68, 32), Put<FlatBtn>(tabs, "What's new", 154, 8, 98, 32), Put<FlatBtn>(tabs, "Search", 256, 8, 72, 32) };
         for (int i = 0; i < tab.Length; i++) { int k = i; tab[i].Font = Ui.Body(14, true); tab[i].Click += delegate { Go(k); }; }
         Func<Panel> side = () => { var p = Put<Panel>(this, "", 1280 - Side, Down, Side, Tall); p.Anchor = T | B | R; p.Visible = false; return p; };
+
+        // ------------------------------------------------ under every tab
+        var foot = Put<Panel>(this, "", 1280 - Side, 740 - Foot, Side, Foot); foot.Anchor = B | R;
+        toTray = Put<Tick>(foot, "Close to the tray", 16, 0, 220, 28); toTray.Checked = Setting("tray", "1") == "1";
+        toTray.CheckedChanged += delegate { settings["tray"] = toTray.Checked ? "1" : "0"; Settings.Save(settings); };
+        var quit = Put<FlatBtn>(foot, "Quit", 244, 0, 84, 28); quit.Font = Ui.Body(14, true); quit.Click += delegate { Quit(); };
 
         // ------------------------------------------------ setting up
         setup = side(); setup.Visible = true;
@@ -130,8 +139,8 @@ public class PageSaver : Form {
         folderName = Small(setup, "Folder name", 16, 403, 150); pageName = Small(setup, "Page name", 178, 403, 150);
         sample = Put<Words>(setup, "", 16, 438, 312, 36); sample.Wrap = true; sample.Font = Ui.Body(14);
 
-        start = Put<FlatBtn>(setup, "Start saving", 16, 478, 312, 44); start.Filled = true; start.Font = Ui.Body(18, true);
-        note = Put<Words>(setup, "", 16, 526, 312, 42); note.Wrap = true;
+        start = Put<FlatBtn>(setup, "Start saving", 16, 472, 312, 40); start.Filled = true; start.Font = Ui.Body(18, true);
+        note = Put<Words>(setup, "", 16, 514, 312, 34); note.Wrap = true; note.Font = Ui.Body(14);
 
         // ------------------------------------------------ saving, and what was saved
         run = side();
@@ -185,9 +194,9 @@ public class PageSaver : Form {
         Bold(Put<Words>(link, "For your own programs", 16, 294, 312, 20));
         var forApi = Put<FlatBtn>(link, "Copy an API example", 16, 318, 312, 40);
         var forKey = Put<FlatBtn>(link, "Copy the key", 16, 364, 152, 40); var newKey = Put<FlatBtn>(link, "Make a new key", 176, 364, 152, 40);
-        linkNote = Put<Words>(link, "", 16, 414, 312, 92); linkNote.Wrap = true;
-        var linkDone = Put<FlatBtn>(link, "Back to saving", 16, 514, 312, 44); linkDone.Filled = true;
-        MinimumSize = SizeFromClientSize(new Size(Ui.S(1080), Ui.S(682)));
+        linkNote = Put<Words>(link, "", 16, 410, 312, 80); linkNote.Wrap = true;
+        var linkDone = Put<FlatBtn>(link, "Back to saving", 16, 496, 312, 44); linkDone.Filled = true;
+        MinimumSize = SizeFromClientSize(new Size(Ui.S(1080), Ui.S(691)));
 
         // ------------------------------------------------ what was used last time
         html.Checked = Setting("html", "1") == "1"; pdf.Checked = Setting("pdf", "1") == "1"; picture.Checked = Setting("picture", "0") == "1";
@@ -242,7 +251,7 @@ public class PageSaver : Form {
         hits.Picked = () => { hitOpen.Enabled = hitShow.Enabled = hits.At >= 0; };
         hitOpen.Click += delegate { if (hits.At >= 0) Launch(finds[hits.At].File); };
         hitShow.Click += delegate { if (hits.At >= 0) try { Process.Start("explorer.exe", "/select,\"" + finds[hits.At].File + "\""); } catch (Exception) { } };
-        clock.Tick += delegate { CheckDue(); };
+        clock.Tick += delegate { CheckDue(); Freshen(); };
         update.Click += delegate { if (newer != null) { if (busy) { pressed = true; update.Text = "After this save"; } else PutIn(); } else LookForUpdate(true); };
         allow.CheckedChanged += delegate { settings["api"] = allow.Checked ? "1" : "0"; Settings.Save(settings); Serve(); };
         forCode.Click += delegate { Give("claude mcp add --transport http --scope user page-saver " + Here + "/mcp --header \"Authorization: Bearer " + settings["key"] + "\"", "Copied. Paste it into a terminal and press Enter. Page Saver has to be open when Claude Code uses it."); };
@@ -280,25 +289,62 @@ public class PageSaver : Form {
         help.Click += delegate { if (!busy) { after = false; Go(0); guide.Start(); } };
         HandleCreated += delegate { Ui.DarkTitleBar(this); };
         FormClosed += delegate { if (newer != null && !putting) try { Updates.Swap(UpdateFile, Settings.Exe); } catch (Exception) { } };   // the next start is the new version
-        SizeChanged += delegate { if (due && WindowState != FormWindowState.Minimized && IsHandleCreated && Visible) due = false; };   // you opened it, so it stays
+        SizeChanged += delegate { if (due && WindowState != FormWindowState.Minimized && IsHandleCreated && Visible) { due = false; if (icon != null) icon.Visible = true; } };   // you opened it, so it stays
         Shown += delegate { Begin(); };
+        if (first) {
+            var menu = new ContextMenuStrip(); var show = menu.Items.Add("Open Page Saver", null, delegate { ShowUp(); }); show.Font = new Font(show.Font, FontStyle.Bold);
+            menu.Items.Add(new ToolStripSeparator()); menu.Items.Add("Quit", null, delegate { Quit(); });
+            icon = new NotifyIcon { Icon = new Icon(Icon, SystemInformation.SmallIconSize), Text = "Page Saver", ContextMenuStrip = menu, Visible = !due };
+            icon.MouseClick += (o, e) => { if (e.Button == MouseButtons.Left) ShowUp(); };
+            Disposed += delegate { icon.Visible = false; icon.Dispose(); };
+            Program.Called = quitting => { try { BeginInvoke((Action)delegate { if (closing || putting) return; if (quitting && !busy) { leaving = true; Close(); } else ShowUp(); }); } catch (InvalidOperationException) { } };
+        }
         FormClosing += (o, e) => {
             if (!due && !putting) Remember();
+            if (e.CloseReason == CloseReason.UserClosing && icon != null && toTray.Checked && !due && !putting && !closing && !leaving) { e.Cancel = true; HideAway(); return; }
             if (!busy || closing) return;
             if (putting) { e.Cancel = true; return; }
             if (e.CloseReason == CloseReason.WindowsShutDown) return;
-            e.Cancel = true;
+            e.Cancel = true; leaving = false;
             if (MessageBox.Show(this, "It's still saving pages. Stop and close?\n\nThe pages saved so far are kept.", "Page Saver", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes) { closing = true; runner.AskStop(); }
         };
         WayChanged(); Sample(); Go(0); Sites(); hits.Picked();
     }
+    // ------------------------------------------------------------ closed to the tray
+    static readonly Point Far = new Point(-32000, -32000);   // hidden windows stop drawing web pages, so it goes off the screen instead
+    void HideAway() {
+        if (away) return;
+        shape = WindowState == FormWindowState.Minimized ? FormWindowState.Normal : WindowState; home = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+        away = true; Ui.Aside(this, true, () => { WindowState = FormWindowState.Normal; Location = Far; });
+        if (Setting("told", "") != "") return;
+        settings["told"] = "1"; Settings.Save(settings);
+        PopUp("Still running", "Page Saver is by the clock. Click it to open it again, or right-click it to quit.", false, null, null, null);
+    }
+    void ShowUp() {
+        if (away) {
+            if (home.IsEmpty) { var a = Screen.PrimaryScreen.WorkingArea; home = new Rectangle(a.X + Math.Max(0, (a.Width - Width) / 2), a.Y + Math.Max(0, (a.Height - Height) / 2), Width, Height); }
+            else if (!Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(home))) home.Location = Screen.PrimaryScreen.WorkingArea.Location;   // that screen is gone
+            away = false; Ui.Aside(this, false, () => { Bounds = home; WindowState = shape; });
+        } else if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        Ui.SetForegroundWindow(Handle); Activate();
+    }
+    void Quit() { leaving = true; Close(); }
+    /// While it's in the tray with nothing to do, a new version goes in by itself.
+    void Freshen() { if (away && newer != null && !busy && !putting && !closing && popup == null && (DateTime.UtcNow - rested).TotalMinutes >= Quiet && jobs.Read(all => all.All(j => j.Over))) PutIn(); }
+#if TEST
+    const double Quiet = 0.1;
+#else
+    const double Quiet = 10;   // programs may still be reading what was saved
+#endif
+
     static FlatBtn Dark(FlatBtn b) { b.Line = Ui.Cream; b.Back = Ui.Dark; b.Font = Ui.Body(14, true); return b; }
     protected override void OnLoad(EventArgs e) {
         base.OnLoad(e);
         var area = Screen.FromControl(this).WorkingArea;   // small laptop screens
         if (Height > area.Height || Width > area.Width) {
             MinimumSize = new Size(Math.Min(MinimumSize.Width, area.Width), Math.Min(MinimumSize.Height, area.Height));
-            Bounds = new Rectangle(Math.Max(area.X, Left), area.Y, Math.Min(Width, area.Width), Math.Min(Height, area.Height));
+            if (away) Size = new Size(Math.Min(Width, area.Width), Math.Min(Height, area.Height));
+            else Bounds = new Rectangle(Math.Max(area.X, Left), area.Y, Math.Min(Width, area.Width), Math.Min(Height, area.Height));
         }
     }
 
@@ -388,7 +434,7 @@ public class PageSaver : Form {
                 int sites = many.Count(g => g.Value != null && g.Value.All.Count > 0), bad = many.Count(g => g.Value == null || g.Value.Trouble);
                 int pages = many.Sum(g => g.Value == null ? 0 : g.Value.Pages.Count), things = many.Sum(g => g.Value == null ? 0 : g.Value.ItemPages.Count);
                 queueNote.Text = sites + " of " + many.Count + " sites saved, " + pages + " pages" + (things > 0 ? " and " + things + " items" : "") + "." + (bad > 0 ? " " + bad + (bad == 1 ? " needs a look." : " need a look.") : ""); queueNote.ForeColor = bad > 0 ? Ui.Bad : Ui.Good;
-                PopUp(sites + (sites == 1 ? " site saved" : " sites saved"), queueNote.Text, bad > 0, "See the list", () => { if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; Activate(); Go(1); }, () => Launch(parent));
+                PopUp(sites + (sites == 1 ? " site saved" : " sites saved"), queueNote.Text, bad > 0, "See the list", () => { ShowUp(); Go(1); }, () => Launch(parent));
             } else {
                 var fresh = checks.Where(g => g.Value != null && g.Value.All.Count > 0).ToList(); var stuck = checks.Where(g => g.Key.Watch.Fails == 4).ToList();   // it has tried a few times by now
                 if (fresh.Count > 0) {
@@ -411,7 +457,7 @@ public class PageSaver : Form {
 
     async void Begin() {
         Ui.Hint(address, "Type or paste a web address"); Ui.Hint(template, "https://site.com/list?page={page}");
-        if (!due) { if (Setting("guide", "") != "seen") guide.Start(); else if (Setting("guide2", "") != "seen") whatsNew.Start(); else address.Focus(); }
+        if (!due && !away) { if (Setting("guide", "") != "seen") guide.Start(); else if (Setting("guide2", "") != "seen") whatsNew.Start(); else address.Focus(); }
         try {
             Serve(); Settings.Save(settings);
             ready = await web.Begin(Path.Combine(Settings.Folder, "Browser"));
@@ -462,9 +508,10 @@ public class PageSaver : Form {
         catch (Exception e) { putting = false; MessageBox.Show(this, "The update couldn't be put in: " + e.Message, "Page Saver", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
         busy = true; clock.Stop(); if (popup != null) popup.Close();
         if (server != null) { server.Stop(); server = null; }
+        if (icon != null) icon.Visible = false;
         Hide(); web.Dispose(); Program.LetGo();   // the new one needs the web page part, the API's place and the name
-        if (!await Task.Run(() => Updates.Start(me, 45))) {
-            try { Updates.Back(old, me); settings["badupdate"] = v; Settings.Save(settings); Process.Start(new ProcessStartInfo(me, "--wentback") { UseShellExecute = false }); } catch (Exception) { }
+        if (!await Task.Run(() => Updates.Start(me, 45, away ? " --tray" : ""))) {
+            try { Updates.Back(old, me); settings["badupdate"] = v; Settings.Save(settings); Process.Start(new ProcessStartInfo(me, "--wentback" + (away ? " --tray" : "")) { UseShellExecute = false }); } catch (Exception) { }
         }
         busy = false; closing = true; Close(); Application.Exit();
     }
@@ -704,6 +751,7 @@ public class PageSaver : Form {
             Sites();
             if (t == null) { Tell(head, "Thanks. Carrying on.", Ui.Ink); return; }
             Tell("Over to you", t, Ui.Bad); if (at != 0) Go(0); Ui.Flash(this);
+            if (away) PopUp("Over to you", t, true, "Open Page Saver", ShowUp, null);
         };
         busy = web.Running = true; look++;
         bool looking = r.Opt.Look;
@@ -717,7 +765,7 @@ public class PageSaver : Form {
         SetThreadExecutionState(0x80000001);   // the PC stays awake until it's done
         await r.Run(more);
         SetThreadExecutionState(0x80000000);
-        busy = web.Running = false; carry.Visible = false;
+        busy = web.Running = false; carry.Visible = false; rested = DateTime.UtcNow;
         if (closing) { Close(); return; }
         if (j != null) { job = null; note1(); jobs.Keep(j, r.CanGoOn && !looking && j.Watch == null ? r : null); jobs.Set(j, () => { j.Message = r.Result; j.State = r.Trouble || r.All.Count == 0 && r.SheetFile == null && j.Watch == null && !(looking && r.ReachedEnd) ? "problem" : j.StopAsked || !stop.Enabled ? "stopped" : "done"; });
             if (j.Watch != null) try { watches.Edit(() => j.Watch.Done(r, DateTime.UtcNow)); } catch (IOException) { }
@@ -738,7 +786,7 @@ public class PageSaver : Form {
     }
     void PopUp(string head, string text, bool trouble, string first, Action open, Action where) {
         if (popup != null) popup.Close();   // one at a time, the newest
-        popup = new DonePopup(this, head, text, trouble, first, open, where);
+        popup = new DonePopup((away && !home.IsEmpty ? Screen.FromRectangle(home) : away ? Screen.PrimaryScreen : Screen.FromControl(this)).WorkingArea, head, text, trouble, first, open, where);
         popup.FormClosed += (o, e) => { if (popup == o) { popup = null; if (due && !busy) BeginInvoke((Action)delegate { if (due && popup == null && !busy) Close(); }); } };
         popup.Show();
     }
@@ -784,6 +832,12 @@ static class Program {
         if (args.Contains("--mcp")) { Mcp.Helper(); return; }
         bool due = args.Contains("--due"), first; if (due && new Watches(Settings.Folder).Due(DateTime.UtcNow).Count == 0) return;   // Windows asks every hour, and mostly there's nothing to do
         alone = new System.Threading.Mutex(true, "Page Saver is open", out first); if (due && !first) return;   // the open window does its own checks
+        if (!first && !WentBack && !args.Contains("--updated")) {   // one is open already, maybe in the tray: that one comes up, or makes way when this is a newer version
+            if (args.Contains("--quiet")) return;
+            string theirs; Settings.Load().TryGetValue("version", out theirs); bool newer = Updates.Number(Updates.Mine) > Updates.Number(theirs ?? "0.0");
+            Ui.AllowSetForegroundWindow(-1);
+            if (Call(newer ? Leave : Show)) { if (!newer) return; try { first = alone.WaitOne(15000); } catch (System.Threading.AbandonedMutexException) { first = true; } if (!first) return; }
+        }
         // Microsoft's web page parts travel inside this exe, so it stays one file.
         AppDomain.CurrentDomain.AssemblyResolve += (o, e) => {
             string name = new AssemblyName(e.Name).Name; Assembly part;
@@ -797,10 +851,13 @@ static class Program {
         Application.SetCompatibleTextRenderingDefault(false);
         Ui.Start();
         Parts.Unpack();
-        Open(args.Contains("--quiet"), due, first);
+        if (first) foreach (bool quitting in new[] { false, true }) { bool q = quitting; var h = new System.Threading.EventWaitHandle(false, System.Threading.EventResetMode.AutoReset, q ? Leave : Show); calls.Add(h); System.Threading.ThreadPool.RegisterWaitForSingleObject(h, delegate { if (Called != null) Called(q); }, null, -1, false); }
+        Open(args.Contains("--quiet"), due, first, args.Contains("--tray"));
     }
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    static void Open(bool quiet, bool due, bool first) { Application.Run(new PageSaver(quiet, due, first)); GC.KeepAlive(alone); }
+    static void Open(bool quiet, bool due, bool first, bool away) { Application.Run(new PageSaver(quiet, due, first, away)); GC.KeepAlive(alone); }
+    const string Show = "Page Saver show", Leave = "Page Saver leave"; public static Action<bool> Called; static readonly List<object> calls = new List<object>();   // another copy was started: true asks this one to make way
+    static bool Call(string what) { System.Threading.EventWaitHandle h; try { if (!System.Threading.EventWaitHandle.TryOpenExisting(what, out h)) return false; } catch (UnauthorizedAccessException) { return false; } using (h) return h.Set(); }
     static System.Threading.Mutex alone; public static bool WentBack;
     public static void LetGo() { try { alone.ReleaseMutex(); } catch (ApplicationException) { } alone.Dispose(); }
 }

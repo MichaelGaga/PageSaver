@@ -12,13 +12,14 @@ One `PageSaver.exe`, nothing to install.
 - **What's new:** checks a site again by itself and saves only the new items
 - **Search:** finds words in any page you've saved
 - An API and MCP on your own PC, so other programs and AIs can look at a page, choose what to save, pause and carry on
+- **Close to the tray:** keeps saving, checking and answering after you close the window
 - Updates itself
 
 ## Getting it
 
 Download `PageSaver.exe` from the [newest release](https://github.com/MichaelGaga/PageSaver/releases/latest) and open it. It needs Windows 10 or 11, which already have the Microsoft Edge part it uses to show pages.
 
-After that it updates itself. Press **Update** at the top right when there's a new version, or just close it, and the next start is the new one.
+After that it updates itself. Press **Update** at the top right when there's a new version, or leave it in the tray, where it updates by itself.
 
 ## Making a new version
 

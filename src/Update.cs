@@ -65,10 +65,10 @@ public static class Updates {
     }
     public static void Back(string old, string me) { File.Delete(me); File.Move(old, me); }
     /// Starts the new version and waits until its window is up. False when it never came.
-    public static bool Start(string exe, int seconds) {
+    public static bool Start(string exe, int seconds, string how) {
         using (var up = new EventWaitHandle(false, EventResetMode.ManualReset, Started)) {
             up.Reset();
-            using (var p = Process.Start(new ProcessStartInfo(exe, "--updated") { UseShellExecute = false })) {
+            using (var p = Process.Start(new ProcessStartInfo(exe, "--updated" + how) { UseShellExecute = false })) {
                 for (int i = 0; i < seconds * 4; i++) { if (up.WaitOne(250)) return true; if (p.HasExited) return false; }
                 try { p.Kill(); p.WaitForExit(5000); } catch (Exception) { }
                 return false;

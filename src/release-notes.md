@@ -1,2 +1,4 @@
-- Programs and AIs can control much more: look at a page first, pick which items to save, choose the Next button, pause and carry on, and change the main folder.
-- A save can take only the items with the words you give, and so can a site that's checked by itself. Both are for programs and AIs.
+- Closing Page Saver now keeps it running by the clock, so saves, checks and the API carry on. Click it there to open it again. Untick Close to the tray if you'd rather it shut down.
+- Quit at the bottom right shuts it down.
+- While it's by the clock with nothing to do, it updates by itself.
+- Opening it a second time brings up the one that's already open.

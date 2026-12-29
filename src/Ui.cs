@@ -71,6 +71,18 @@ public static class Ui {
         try { SendMessage(t.Handle, 0x1501, (IntPtr)1, text); } catch (Exception) { }   // only the grey hint is lost
     }
 
+    /// Takes a window off the taskbar and Alt+Tab, or puts it back. It still counts as open, so web pages in it keep going.
+    public static void Aside(Form f, bool on, Action move) {
+        ShowWindow(f.Handle, 0);
+        int style = GetWindowLong(f.Handle, -20); SetWindowLong(f.Handle, -20, on ? style | 0x80 : style & ~0x80);
+        move(); ShowWindow(f.Handle, on ? 8 : 5);
+    }
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int how);
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int what);
+    [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int what, int value);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int process);
+
     /// Blinks the taskbar button when the app is behind other windows.
     public static void Flash(Form f) {
         var i = new FlashInfo { Size = (uint)Marshal.SizeOf(typeof(FlashInfo)), Window = f.Handle, Flags = 2 | 12, Count = 4 };
@@ -329,10 +341,9 @@ public class Paper : Panel {
 public class DonePopup : Form {
     protected override bool ShowWithoutActivation { get { return true; } }
     protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= 0x08000000 | 0x80 | 0x8; return p; } }   // no focus, not in Alt+Tab, on top
-    public DonePopup(Form owner, string title, string text, bool trouble, string first, Action openPage, Action openFolder) {
+    public DonePopup(Rectangle area, string title, string text, bool trouble, string first, Action openPage, Action openFolder) {
         Text = "Page Saver: " + title; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; AutoScaleMode = AutoScaleMode.None; StartPosition = FormStartPosition.Manual;
         BackColor = Ui.Ink; DoubleBuffered = true; Size = new Size(Ui.S(390), Ui.S(openPage == null ? 110 : 164));
-        var area = Screen.FromControl(owner).WorkingArea;
         Location = new Point(area.Right - Width - Ui.S(16), area.Bottom - Height - Ui.S(16));
         var sign = new Sign { Text = trouble ? "!" : "ok", BackColor = Ui.Ink, ForeColor = Ui.Accent, Bounds = new Rectangle(Ui.S(20), Ui.S(22), Ui.S(24), Ui.S(24)) };
         var head = new Words { Text = title, Font = Ui.Head(29), BackColor = Ui.Ink, ForeColor = Ui.Cream, Bounds = new Rectangle(Ui.S(56), Ui.S(14), Ui.S(248), Ui.S(38)) };
@@ -341,8 +352,9 @@ public class DonePopup : Form {
         Controls.AddRange(new Control[] { sign, head, more, close });
         if (openPage == null) return;
         var page = Button(first, 20, 110, 194, 38); page.Filled = true; page.Click += delegate { Close(); openPage(); };
+        Controls.Add(page); if (openFolder == null) return;
         var folder = Button("Open the folder", 224, 110, 146, 38); folder.Click += delegate { Close(); openFolder(); };
-        Controls.Add(page); Controls.Add(folder);
+        Controls.Add(folder);
     }
     static FlatBtn Button(string s, int x, int y, int w, int h) {
         return new FlatBtn { Text = s, Line = Ui.Cream, Back = Ui.Ink, Font = Ui.Body(14, true), Bounds = new Rectangle(Ui.S(x), Ui.S(y), Ui.S(w), Ui.S(h)) };

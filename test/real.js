@@ -31,7 +31,7 @@ const release=(v,b,sum)=>{files[v]=b;latest={Version:v,Sum:sum||crypto.createHas
 // ---- the app
 const data=path.join(process.env.LOCALAPPDATA,'Page Saver'),home=path.resolve('out/run'),exe=path.join(home,'PageSaver.exe'),save=path.join(home,'Saved'),key='ps_test'+'0'.repeat(41);
 fs.rmSync(home,{recursive:true,force:true});fs.mkdirSync(save,{recursive:true});fs.copyFileSync(exe0,exe);fs.mkdirSync(data,{recursive:true});
-fs.writeFileSync(path.join(data,'settings.txt'),`folder=${save}\r\nguide=seen\r\nguide2=seen\r\nkey=${key}\r\nwait=0\r\nversion=2.0\r\n`);
+fs.writeFileSync(path.join(data,'settings.txt'),`folder=${save}\r\nguide=seen\r\nguide2=seen\r\nkey=${key}\r\nwait=0\r\nversion=2.0\r\ntold=1\r\n`);
 const env={...process.env,PAGESAVER_UPDATES:'http://127.0.0.1:48081/releases'},ps=(s,t=60)=>cp.spawnSync('powershell',['-NoProfile','-Command',s],{encoding:'utf8',timeout:t*1000});
 const open=(...a)=>cp.spawn(exe,a,{env,detached:true,stdio:'ignore'}).unref(),running=()=>+ps("(Get-Process PageSaver -ErrorAction SilentlyContinue | measure).Count").stdout;
 const call=async(m,p,b)=>{const r=await fetch('http://127.0.0.1:47860'+p,{method:m,headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:b&&JSON.stringify(b)});return r.json()};
@@ -76,7 +76,14 @@ function zip(f){const b=fs.readFileSync(f),z=[];let i=b.lastIndexOf(Buffer.from(
  j=await call('POST','/watching',{url:W+'/fresh',every_hours:24,name:'Fresh',folder_name:'Fresh',wait_seconds:0});let w=j.site;j=await call('POST',`/watching/${w}/check?wait=120`,{});is('first check takes everything',(await until(async()=>(await call('GET','/jobs/'+j.job)).state==='done',60))&&fs.readdirSync(F('Fresh')).length===25,JSON.stringify(j));
  set({top:28});j=await call('POST',`/watching/${w}/check?wait=120`,{});is('then only what is new',j.items_saved===3,JSON.stringify(j));
  const plan=()=>cp.spawnSync('schtasks',['/query','/tn','Page Saver','/xml'],{encoding:'utf8'});is('Windows took the schedule',(await until(()=>plan().status===0,20))&&plan().stdout.includes('--due')&&plan().stdout.includes('PT1H'),plan().stdout+plan().stderr);
- close();is('closes',await gone(20));
+ // closed to the tray
+ const at=()=>ps("Add-Type 'using System;using System.Runtime.InteropServices;public class R{public int l,t,r,b;[DllImport(\"user32.dll\")]public static extern bool GetWindowRect(IntPtr h,[Out]R r);[DllImport(\"user32.dll\")]public static extern int GetWindowLong(IntPtr h,int i);}';$h=(Get-Process PageSaver).MainWindowHandle;$r=New-Object R;[R]::GetWindowRect($h,$r)|out-null;''+$r.l+' '+(([R]::GetWindowLong($h,-20) -band 128))").stdout.trim();
+ const seen0=at();close();await nap(3);const hid=at();is('closing keeps it running, off the screen and the taskbar',running()===1&&/^-3\d{4} 128$/.test(hid)&&/^-?\d{1,3} 0$/.test(seen0),seen0+' | '+hid);
+ j=await doing({url:W+'/next',save_as:['html','pdf','picture'],max_pages:2,excel_list:true,folder_name:'Tray'});const t1=F('Tray','001 - Next shop, page 1'),tz=fs.existsSync(F('Tray','Excel list.xlsx'))?zip(F('Tray','Excel list.xlsx')).filter(e=>e.name.startsWith('xl/media')):[];
+ is('saves everything from the tray',j.pages_saved===2&&fs.statSync(t1+'.pdf').size>5000&&fs.statSync(t1+'.png').size>.8*fs.statSync(p1+'.png').size&&tz.length===20&&tz.every(e=>e.size>600),JSON.stringify(j)+tz.map(e=>e.size));
+ j=await doing({url:W+'/endless',folder_name:'Tray scroll'});is('scrolls from the tray',has(F('Tray scroll','001 - Endless.html'),'en item 100<'),JSON.stringify(j));
+ open();await nap(5);is('opening it again brings it up',running()===1&&at()===seen0,running()+' '+at());shot('2 back from the tray');
+ j=press('Quit');is('quits',j==='pressed'&&await gone(20),j);
 
  // the check that Windows starts by itself
  set({top:30});const wf=path.join(data,'watching.txt');fs.writeFileSync(wf,fs.readFileSync(wf,'utf8').replace(/"next":"[^"]+"/,'"next":"2026-01-01T00:00:00"'));
@@ -85,6 +92,8 @@ function zip(f){const b=fs.readFileSync(f),z=[];let i=b.lastIndexOf(Buffer.from(
  open('--quiet');await until(version,60);await call('DELETE','/watching/'+w);is('schedule goes with the last site',await until(()=>plan().status!==0,20));
 
  // an update that was found goes in on closing
- const b2=Buffer.concat([fs.readFileSync(newer),Buffer.from('later')]);release('99.5',b2);press('Version 98.0');await until(()=>got>=4,30);await nap(2);close();is('closing puts the update in',(await gone(20))&&fs.readFileSync(exe).equals(b2),fs.readdirSync(home));
+ const b2=Buffer.concat([fs.readFileSync(newer),Buffer.from('later')]);release('99.5',b2);press('Version 98.0');await until(()=>got>=4,30);await nap(2);j=press('Quit');is('quitting puts the update in',j==='pressed'&&(await gone(20))&&fs.readFileSync(exe).equals(b2),j+fs.readdirSync(home));
+ open();await until(version,60);await nap(6);const b3=Buffer.concat([b2,Buffer.from('still')]);release('99.6',b3);press('Version 98.0');await until(()=>got>=5,30);await nap(2);close();
+ is('updates by itself in the tray',(await until(()=>fs.readFileSync(exe).equals(b3),75))&&(await until(version,60))==='98.0.0'&&running()===1&&/^-3\d{4} 128$/.test(at()),fs.readdirSync(home)+' '+running()+' '+at());
  console.log(ok+' pass, '+bad+' fail');
 })().catch(e=>{console.log('BAD  threw '+e.stack);bad++}).finally(()=>{shot('9 end');ps("Get-Process PageSaver -ErrorAction SilentlyContinue | Stop-Process -Force");cp.spawnSync('schtasks',['/delete','/tn','Page Saver','/f']);process.exit(bad?1:0)});
