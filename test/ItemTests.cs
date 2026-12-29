@@ -10,7 +10,7 @@ static class T {
         await f.Go(url); var r=new Runner(f,lib,o); if(need!=null) r.NeedYou=w=>{ if(w!=null) need(f,r,w); }; if(ready!=null) ready(r); await r.Run(false); return r; }
     static string Html(Runner r,Saved p){ return File.ReadAllText(r.In(p.Html)); }
     static string Log(Runner r){ return r.Pages.Count+" pages, "+r.ItemPages.Count+" of "+r.Items.Count+" items, "+r.Result+" | "+string.Join(" ",r.Items.Take(4).Select(p=>p.Url+(p.Missed??"")))+" "+r.Folder; }
-    static void Main(){ root=Path.Combine(Path.GetTempPath(),"psitems"); if(Directory.Exists(root)) Directory.Delete(root,true); Runner.Speed=20; All().Wait(); Console.WriteLine(ok+" pass, "+bad+" fail"); Environment.Exit(bad>0?1:0); }
+    static void Main(){ root=Path.Combine(Path.GetTempPath(),"psitems"); if(Directory.Exists(root)) Directory.Delete(root,true); Runner.Speed=20; All().Wait(); Guard(Home).Wait(); Console.WriteLine(ok+" pass, "+bad+" fail"); Environment.Exit(bad>0?1:0); }
     static Task All(){ return Task.WhenAll(new Func<Task>[]{
         async()=>{ var f=new Fake(); var r=await Do(f,"all","https://t.test/next",o=>{o.Items=true;o.Sheet=true;}); Is("every item",r.Pages.Count==4&&r.Items.Count==40&&r.ItemPages.Count==39&&r.Items[4].Missed!=null&&r.Result=="That was the last page. 1 item couldn't be saved.",Log(r));
             Is("item page is the item",Html(r,r.ItemPages[0]).Contains("Everything about number 1.")&&r.ItemPages[0].Html=="Item 001 - next item 1.html",r.ItemPages[0].Html);
@@ -61,5 +61,30 @@ static class T {
         ()=>{ double n; Func<string,double> a=s=>Sheet.Amount(s,out n)?n:-1; Is("prices",a("$19.95")==19.95&&a("1.299,00 €")==1299&&a("$1,299")==1299&&a("£12.50")==12.5&&a("AUD 120")==120&&a("1 299,50 kr")==1299.5&&a("R$ 1.234.567,89")==1234567.89&&a("¥5,000")==5000&&a("free")==-1&&a("$1,299.99")==1299.99); 
             var odd=new List<Item>{ new Item{Name="A <b> & \"c\" \u0001 \ud83d\ude00 \ud800",Url="https://x.test/?a=1&b=2",Price="$5",Number=1,Page=1}, new Item{Name="=1+1",Url="https://x.test/2",Price="1.299,00 €",More="x\ny",Number=2,Page=1,Missed="gone"}, new Item{Name="No price",Url="https://x.test/3",Number=3,Page=2,Price="POA"} }; Sheet.Write(Path.Combine(root,"odd.xlsx"),"odd [site]: x",odd); Is("odd words",File.Exists(Path.Combine(root,"odd.xlsx"))); return Task.FromResult(0); },
     }.Select(f=>Guard(f))); }
+    // Portable: everything next to the exe, still right after the folder moved to another place, and back again.
+    static async Task Home(){
+        var f=new Fake(); string pc=Path.Combine(root,"pc","Page Saver"), docs=Path.Combine(root,"docs"), at=Path.Combine(root,"stick"), exe=Path.Combine(at,"PageSaver.exe"), near=Path.Combine(at,Portable.Data); Directory.CreateDirectory(pc); Directory.CreateDirectory(docs); Directory.CreateDirectory(at); int n;
+        var r=await Do(f,"docs","https://t.test/next",null); f.End(); var l=new Library(pc); foreach(var p in r.All) l.Add(r.In(p.Html),p.Title,p.Url,DateTime.Now,p.Text);
+        var w=new Watches(pc); w.Add("https://t.test/next","Shop",6,new Options{Parent=docs,FolderName="Shop #"},DateTime.UtcNow); w.Edit(()=>w.Find(1).Seen.Add("a"));
+        File.WriteAllLines(Path.Combine(pc,"settings.txt"),new[]{"folder="+docs,"key=k=1","scheduled=C:\\x.exe","pdf=0"}); string b=Path.Combine(pc,"Browser","Default"); Directory.CreateDirectory(Path.Combine(b,"Cache")); File.WriteAllText(Path.Combine(b,"Cookies"),"c"); File.WriteAllText(Path.Combine(b,"Cache","big"),"x");
+        Is("not portable by itself",Portable.Find(exe,pc)==pc&&!Portable.On&&Portable.Pack(docs)==docs);
+        Is("moves in",Portable.Move(true,pc,near,at)&&File.Exists(Path.Combine(pc,"settings.txt"))&&!Directory.Exists(near+".part"));
+        string moved=Path.Combine(root,"another pc"); Directory.Move(at,moved); at=moved; near=Path.Combine(at,Portable.Data); exe=Path.Combine(at,"PageSaver.exe");
+        Is("found next to the exe",Portable.Find(exe,pc)==near&&Portable.On); string pages=Path.Combine(at,Portable.Pages);
+        var set=File.ReadAllLines(Path.Combine(near,"settings.txt")); Is("settings came",set.Contains("key=k=1")&&set.Contains("pdf=0")&&set.Contains("folder=.\\Saved pages")&&!set.Any(s=>s.StartsWith("scheduled")),string.Join("|",set));
+        w=new Watches(near); Is("sites came, and save next to the exe",w.Count==1&&w.Find(1).Opt.Parent==pages&&w.Find(1).Seen.Count==1&&w.Find(1).Hours==6,w.Count+"");
+        Is("sign-ins came, without the cache",File.Exists(Path.Combine(near,Portable.Browser(true),"Default","Cookies"))&&!Directory.Exists(Path.Combine(near,Portable.Browser(true),"Default","Cache")));
+        l=new Library(near); l.Search("next",99,out n); Is("search came",n==r.All.Count&&n>0,n+"");
+        r=await Go(new Fake(),"https://t.test/plain",new Options{Parent=pages,WaitSeconds=0,Pdf=false}); foreach(var p in r.All) l.Add(r.In(p.Html),p.Title,p.Url,DateTime.Now,p.Text); w.Edit(()=>{});
+        Is("written down without the drive",File.ReadAllLines(Path.Combine(near,"library.txt")).Last().StartsWith("{\"file\":\".\\\\Saved pages\\\\")&&File.ReadAllText(Path.Combine(near,"watching.txt")).Contains("\"parent\":\".\\\\Saved pages\""),File.ReadAllLines(Path.Combine(near,"library.txt")).Last());
+        moved=Path.Combine(root,"third pc"); Directory.Move(at,moved); Directory.Delete(docs,true); at=moved; near=Path.Combine(at,Portable.Data); exe=Path.Combine(at,"PageSaver.exe"); Portable.Find(exe,pc); pages=Path.Combine(at,Portable.Pages);
+        l=new Library(near); var hit=l.Search("page",99,out n); Is("search finds it after a move",n==1&&hit[0].File.StartsWith(pages)&&l.Get(hit[0].File)!=null,n+"");
+        Is("a folder that isn't here",Portable.Folder(docs)==pages&&Portable.Folder(".\\Mine")==Path.Combine(at,"Mine")&&Portable.Folder(root)==root&&Portable.Real(Portable.Pack(at)).TrimEnd('/','\\')==at);
+        Is("own names",Portable.Own("x")!="x"&&Portable.Own("x")==Portable.Own("x"));
+        Is("moves back",Portable.Move(false,near,pc,at)); Portable.Base=null; Is("not portable any more",Portable.Find(exe,pc)==pc&&!Portable.On);
+        set=File.ReadAllLines(Path.Combine(pc,"settings.txt")); w=new Watches(pc); l=new Library(pc); l.Search("page",99,out n); Is("all of it is back",set.Contains("folder="+pages)&&w.Find(1).Opt.Parent==pages&&n==1&&File.Exists(Path.Combine(pc,"Browser","Default","Cookies"))&&File.Exists(Path.Combine(pc+" before","settings.txt")),string.Join("|",set)+n);
+        File.WriteAllText(Path.Combine(near,"mine.txt"),"x"); Portable.Sweep(at); Is("only its own files go",Directory.GetFileSystemEntries(near).Length==2,string.Join(" ",Directory.GetFileSystemEntries(near))); File.Delete(Path.Combine(near,"mine.txt")); Portable.Sweep(at); Is("folder is gone, pages stay",!Directory.Exists(near)&&Directory.Exists(pages));
+        File.WriteAllText(Path.Combine(root,"file"),""); bool threw=false; try{ Portable.Move(true,pc,Path.Combine(root,"file","x"),root); }catch(Exception){ threw=true; } Is("nothing changes when it can't",threw&&File.Exists(Path.Combine(pc,"settings.txt")));
+    }
     static async Task Guard(Func<Task> f){ try{ await f(); }catch(Exception e){ Is("threw",false,e.ToString()); } }
 }

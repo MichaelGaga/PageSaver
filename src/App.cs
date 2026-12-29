@@ -17,8 +17,8 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("Page Saver")]
 [assembly: AssemblyCompany("Mike's Modding Workshop")]
 [assembly: AssemblyCopyright("Mike's Modding Workshop")]
-[assembly: AssemblyVersion("2.3.0.0")]
-[assembly: AssemblyFileVersion("2.3.0.0")]
+[assembly: AssemblyVersion("2.4.0.0")]
+[assembly: AssemblyFileVersion("2.4.0.0")]
 
 public class PageSaver : Form {
     readonly Browser web = new Browser();
@@ -47,7 +47,7 @@ public class PageSaver : Form {
     readonly bool quiet, first; bool due;   // due: Windows started it to check sites, so it stays out of the way and closes by itself
     string pointed = "", parent; volatile bool newFolder = true;
     bool busy, picking, ready, closing;
-    Tick toTray; NotifyIcon icon; bool away, leaving; Rectangle home; FormWindowState shape; DateTime rested = DateTime.UtcNow;   // away: closed to the tray, still running. rested: when it last had something to do
+    Tick toTray, portable; NotifyIcon icon; bool away, leaving; Rectangle home; FormWindowState shape; DateTime rested = DateTime.UtcNow;   // away: closed to the tray, still running. rested: when it last had something to do
     int look;
 
     static T Put<T>(Control p, string text, double x, double y, double w, double h) where T : Control, new() {
@@ -100,9 +100,11 @@ public class PageSaver : Form {
 
         // ------------------------------------------------ under every tab
         var foot = Put<Panel>(this, "", 1280 - Side, 740 - Foot, Side, Foot); foot.Anchor = B | R;
-        toTray = Put<Tick>(foot, "Close to the tray", 16, 0, 220, 28); toTray.Checked = Setting("tray", "1") == "1";
+        toTray = Put<Tick>(foot, "Close to tray", 16, 0, 132, 28); toTray.Checked = Setting("tray", "1") == "1";
         toTray.CheckedChanged += delegate { settings["tray"] = toTray.Checked ? "1" : "0"; Settings.Save(settings); };
-        var quit = Put<FlatBtn>(foot, "Quit", 244, 0, 84, 28); quit.Font = Ui.Body(14, true); quit.Click += delegate { Quit(); };
+        portable = Put<Tick>(foot, "Portable", 152, 0, 104, 28); portable.Checked = Portable.On;
+        portable.CheckedChanged += delegate { if (portable.Checked != Portable.On) MoveHouse(portable.Checked); };
+        var quit = Put<FlatBtn>(foot, "Quit", 262, 0, 66, 28); quit.Font = Ui.Body(14, true); quit.Click += delegate { Quit(); };
 
         // ------------------------------------------------ setting up
         setup = side(); setup.Visible = true;
@@ -167,7 +169,7 @@ public class PageSaver : Form {
         // ------------------------------------------------ sites that are checked by themselves
         news = side();
         var n1 = Bold(Put<Words>(news, "Check a site again by itself", 16, 4, 312, 20));
-        var n2 = Put<Words>(news, "The first time it saves everything, then only new items. It checks even when Page Saver is closed.", 16, 26, 312, 60); n2.Wrap = true;
+        var n2 = Put<Words>(news, "The first time it saves everything, then only new items. " + (Portable.On ? "It checks while Page Saver is open or by the clock." : "It checks even when Page Saver is closed."), 16, 26, 312, 60); n2.Wrap = true;
         often = new RadioButton[] { Put<Choice>(news, "Every hour", 16, 90, 150, 26), Put<Choice>(news, "Every 6 hours", 172, 90, 156, 26), Put<Choice>(news, "Every day", 16, 118, 150, 26), Put<Choice>(news, "Every week", 172, 118, 156, 26) };
         often[0].Tag = 1; often[1].Tag = 6; often[2].Tag = 24; often[3].Tag = 168; often[2].Checked = true;
         watchAdd = Put<FlatBtn>(news, "Check the page that's open", 16, 152, 312, 44); watchAdd.Filled = true; watchAdd.Font = Ui.Body(16, true);
@@ -202,13 +204,13 @@ public class PageSaver : Form {
         html.Checked = Setting("html", "1") == "1"; pdf.Checked = Setting("pdf", "1") == "1"; picture.Checked = Setting("picture", "0") == "1";
         items.Checked = Setting("items", "0") == "1"; sheet.Checked = Setting("sheet", "0") == "1"; maxItems.Text = Setting("maxitems", "500");
         max.Text = Setting("max", "50"); wait.Text = Setting("wait", "2"); from.Text = "1"; to.Text = "10"; step.Text = "1";
-        parent = Setting("folder", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Page Saver"));
+        parent = Portable.Folder(Setting("folder", Portable.On ? "" : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Page Saver")));
         eachNew.Checked = newFolder = Setting("newfolder", "1") == "1";
         if (newFolder) parent = Names.Beside(parent, "");
         folderName.Parent.Enabled = newFolder; folder.Text = parent; address.Text = Setting("address", "");
         if (Setting("key", "") == "") settings["key"] = Server.NewKey();
         allow.Checked = Setting("api", "1") == "1";
-        actions = new Actions(jobs, () => parent, () => newFolder, watches, library, f => (string)Invoke((Func<string>)delegate { parent = f; Placed(); settings["folder"] = parent; Settings.Save(settings); return parent; }));
+        actions = new Actions(jobs, () => parent, () => newFolder, watches, library, f => (string)Invoke((Func<string>)delegate { parent = f; Placed(); settings["folder"] = Portable.Pack(parent); Settings.Save(settings); return parent; }));
         jobs.Arrived = () => { try { BeginInvoke((Action)NextJob); } catch (InvalidOperationException) { } };
         jobs.StopRunning = j => { try { BeginInvoke((Action)delegate { if (busy && job == j) runner.AskStop(); else Sites(); }); } catch (InvalidOperationException) { } };
         jobs.PauseRunning = (j, on) => { try { BeginInvoke((Action)delegate { if (busy && lastJob == j && job == j && runner.Paused != on) Pause(on); }); } catch (InvalidOperationException) { } };
@@ -353,7 +355,7 @@ public class PageSaver : Form {
     void Remember() {
         settings["html"] = html.Checked ? "1" : "0"; settings["pdf"] = pdf.Checked ? "1" : "0"; settings["picture"] = picture.Checked ? "1" : "0";
         settings["items"] = items.Checked ? "1" : "0"; settings["sheet"] = sheet.Checked ? "1" : "0"; settings["maxitems"] = maxItems.Text;
-        settings["max"] = max.Text; settings["wait"] = wait.Text; settings["folder"] = parent; settings["newfolder"] = newFolder ? "1" : "0"; settings["address"] = shown && web.Address.StartsWith("http") ? Names.NoHash(web.Address) : address.Text;
+        settings["max"] = max.Text; settings["wait"] = wait.Text; settings["folder"] = Portable.Pack(parent); settings["newfolder"] = newFolder ? "1" : "0"; settings["address"] = shown && web.Address.StartsWith("http") ? Names.NoHash(web.Address) : address.Text;
         Settings.Save(settings);
     }
     bool after; int at;   // after: the last save is still showing under Save
@@ -385,9 +387,10 @@ public class PageSaver : Form {
         if (server != null) { server.Stop(); server = null; }
         if (!allow.Checked) { linkState.Text = "Off. Nothing can reach it."; linkState.ForeColor = Ui.Ink; return; }
         int port; if (!int.TryParse(Setting("port", ""), out port)) port = Server.Usual;
-        var s = new Server(actions, port, () => settings["key"]);
-        try { s.Start(); server = s; linkState.Text = "On. Only programs on this PC that have your key can use it."; linkState.ForeColor = Ui.Good; }
-        catch (System.Net.Sockets.SocketException) { linkState.Text = "Not on. Another Page Saver, or another program, is using its place."; linkState.ForeColor = Ui.Bad; }
+        Server s;
+        for (int i = 0; ; i++) try { s = new Server(actions, port + i, () => settings["key"]); s.Start(); if (i > 0) settings["port"] = (port + i).ToString(); break; } catch (System.Net.Sockets.SocketException) { if (!Portable.On || i > 8) { s = null; break; } }   // this PC's own Page Saver may be open too
+        if (s != null) { server = s; linkState.Text = "On. Only programs on this PC that have your key can use it."; linkState.ForeColor = Ui.Good; }
+        else { linkState.Text = "Not on. Another Page Saver, or another program, is using its place."; linkState.ForeColor = Ui.Bad; }
     }
     void Pause(bool on) {
         if (on && job != null && job.StopAsked) return;   // told to stop in the meantime
@@ -460,7 +463,7 @@ public class PageSaver : Form {
         if (!due && !away) { if (Setting("guide", "") != "seen") guide.Start(); else if (Setting("guide2", "") != "seen") whatsNew.Start(); else address.Focus(); }
         try {
             Serve(); Settings.Save(settings);
-            ready = await web.Begin(Path.Combine(Settings.Folder, "Browser"));
+            ready = await web.Begin(Path.Combine(Settings.Folder, Portable.Browser(Portable.On)));
             if (!ready && !due && MessageBox.Show(this, "This PC is missing Microsoft Edge WebView2, the part that shows web pages. It's free from Microsoft.\n\nOpen the download page now?", "Page Saver", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
                 Launch("https://go.microsoft.com/fwlink/p/?LinkId=2124703");
         } catch (Exception e) { if (!due) MessageBox.Show(this, "The web page part didn't start: " + e.Message, "Page Saver", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
@@ -478,9 +481,10 @@ public class PageSaver : Form {
     /// Says what an update brought, then looks for the next one now and then.
     async void KeepUp() {
         string was = Setting("version", ""); settings["version"] = Updates.Mine; Settings.Save(settings);
-        var t1 = Task.Run(() => Updates.Tidy(Settings.Exe));
+        var t1 = Task.Run(() => { Updates.Tidy(Settings.Exe); Portable.Sweep(Path.GetDirectoryName(Settings.Exe)); });
         if (was != "" && was != Updates.Mine && Setting("badupdate", "") == "") { string notes; using (var s = new StreamReader(Ui.Asset("release-notes.md"), Encoding.UTF8)) notes = (s.ReadLine() ?? "").TrimStart('-', ' '); PopUp("Updated to " + Updates.Mine, notes, false, null, null, null); }
         if (Program.WentBack) PopUp("Still on " + Updates.Mine, "The new version didn't start on this PC, so the old one is back.", true, null, null, null);
+        if (Program.Moved != null) PopUp(Portable.On ? "Portable now" : "Back on this PC", Program.Moved, false, null, null, null);
         await Task.Delay(20000);
         while (!closing && !IsDisposed) { LookForUpdate(false); await Task.Delay(3600000); }
     }
@@ -517,6 +521,34 @@ public class PageSaver : Form {
         busy = false; closing = true; Close(); Application.Exit();
     }
 
+    // ------------------------------------------------------------ portable
+    /// Takes everything along to the folder next to the exe, or back to this PC, and opens again from there.
+    async void MoveHouse(bool on) {
+        string me = Settings.Exe, at = Path.GetDirectoryName(me), to = on ? Path.Combine(at, Portable.Data) : Settings.Profile, no = null; System.Threading.Mutex other;
+        if (busy || putting || jobs.Read(all => all.Any(j => !j.Over))) no = "It's saving something now. Do this when it's done.";
+        else if (on && (at + "\\").StartsWith(Path.GetTempPath(), StringComparison.OrdinalIgnoreCase)) no = "Page Saver is running from a zip or a temporary folder. Put PageSaver.exe in a folder of its own first, then tick Portable there.";
+        else if (on && !Portable.CanWrite(at)) no = "Page Saver isn't allowed to save in the folder it's in:\n" + at + "\n\nPut PageSaver.exe in another folder or on a USB stick, then tick Portable there.";
+        else if (!on && System.Threading.Mutex.TryOpenExisting(Program.Alone, out other)) { other.Dispose(); no = "This PC's own Page Saver is open too. Quit that one first."; }
+        if (no != null) MessageBox.Show(this, no, "Page Saver", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        else if (MessageBox.Show(this, on
+            ? "Keep everything next to Page Saver?\n\nYour settings, search list, checked sites and sign-ins are copied to a folder next to it, in\n" + at + "\nand new pages are saved there too. Take all of it with you and it works on any PC.\n\nOn another PC you sign in to your sites once more. Sites are only checked while Page Saver is open or by the clock. Press Quit before you pull out a USB stick."
+            : "Go back to keeping everything on this PC?\n\nYour settings, search list, checked sites and sign-ins move to your Windows profile here. The pages you saved stay where they are." + (File.Exists(Path.Combine(to, "settings.txt")) ? "\n\nThey take the place of the ones this PC has now." : ""), "Page Saver", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) no = "";
+        if (no != null) { portable.Checked = Portable.On; return; }
+        putting = busy = true; clock.Stop(); if (popup != null) popup.Close(); Remember();
+        if (server != null) { server.Stop(); server = null; }
+        foreach (Control c in Controls) if (c != blank) c.Enabled = false;
+        blank.Text = on ? "Copying everything next to Page Saver…" : "Moving everything to this PC…"; blank.Visible = true; blank.BringToFront(); web.Dispose();
+        bool done = true, whole = true;
+        try {
+            if (Setting("scheduled", "") != "") { await Task.Run(() => Schedule.Set(false, me, Settings.Folder)); settings["scheduled"] = ""; Settings.Save(settings); }
+            whole = await Task.Run(() => Portable.Move(on, Settings.Folder, to, at));
+        } catch (Exception e) { done = false; MessageBox.Show(this, "That didn't work, so everything is still where it was: " + e.Message, "Page Saver", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        if (icon != null) icon.Visible = false;
+        Hide(); Program.LetGo();
+        if (!await Task.Run(() => Updates.Start(me, 120, done ? " --moved" + (whole ? "" : " --signin") : ""))) try { Process.Start(new ProcessStartInfo(me) { UseShellExecute = false }).Dispose(); } catch (Exception) { }
+        busy = false; closing = true; Close(); Application.Exit();
+    }
+
     // ------------------------------------------------------------ sites that are checked by themselves
     /// Starts the checks whose time has come, unless you are busy in the window.
     void CheckDue() {
@@ -532,7 +564,7 @@ public class PageSaver : Form {
     /// Keeps Windows' own schedule in step with the list.
     async void Plan() {
         if (!first) return;
-        bool on = watches.Count > 0; string want = on ? Settings.Exe : ""; if (Setting("scheduled", "") == want) return;
+        bool on = watches.Count > 0 && !Portable.On; string want = on ? Settings.Exe : ""; if (Setting("scheduled", "") == want) return;
         bool ok = await Task.Run(() => Schedule.Set(on, Settings.Exe, Settings.Folder));
         settings["scheduled"] = ok ? want : ""; Settings.Save(settings);
         if (on && !ok) { newsNote.Text = "Windows didn't take the schedule, so sites are checked only while Page Saver is open."; newsNote.ForeColor = Ui.Bad; }
@@ -809,10 +841,10 @@ public class PageSaver : Form {
 
 static class Regexes { public static readonly System.Text.RegularExpressions.Regex Http = new System.Text.RegularExpressions.Regex("^https?://", System.Text.RegularExpressions.RegexOptions.IgnoreCase); }
 
-/// What you picked last time, kept in your Windows profile.
+/// What you picked last time, kept in your Windows profile, or next to the exe when it's portable.
 public static class Settings {
-    public static string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Page Saver");
     public static readonly string Exe = Process.GetCurrentProcess().MainModule.FileName;   // read once, because an update renames the running file
+    public static readonly string Profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Page Saver"), Folder = Portable.Find(Exe, Profile);
     static string FileName { get { return Path.Combine(Folder, "settings.txt"); } }
     public static Dictionary<string, string> Load() {
         var d = new Dictionary<string, string>();
@@ -830,9 +862,10 @@ static class Program {
     static readonly Dictionary<string, Assembly> loaded = new Dictionary<string, Assembly>();
     [STAThread] static void Main(string[] args) {
         WentBack = args.Contains("--wentback"); Settings.Load();
+        if (args.Contains("--moved")) Moved = args.Contains("--signin") ? "Some sites may ask you to sign in again." : Portable.On ? "Take PageSaver.exe, " + Portable.Data + " and " + Portable.Pages + " with you." : "Page Saver keeps its things on this PC again.";
         if (args.Contains("--mcp")) { Mcp.Helper(); return; }
         bool due = args.Contains("--due"), first; if (due && new Watches(Settings.Folder).Due(DateTime.UtcNow).Count == 0) return;   // Windows asks every hour, and mostly there's nothing to do
-        alone = new System.Threading.Mutex(true, "Page Saver is open", out first); if (due && !first) return;   // the open window does its own checks
+        alone = new System.Threading.Mutex(true, Portable.Own(Alone), out first); if (due && !first) return;   // the open window does its own checks
         if (!first && !WentBack && !args.Contains("--updated")) {   // one is open already, maybe in the tray: that one comes up, or makes way when this is a newer version
             if (args.Contains("--quiet")) return;
             string theirs; Settings.Load().TryGetValue("version", out theirs); bool newer = Updates.Number(Updates.Mine) > Updates.Number(theirs ?? "0.0");
@@ -857,8 +890,8 @@ static class Program {
     }
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     static void Open(bool quiet, bool due, bool first, bool away) { Application.Run(new PageSaver(quiet, due, first, away)); GC.KeepAlive(alone); }
-    const string Show = "Page Saver show", Leave = "Page Saver leave"; public static Action<bool> Called; static readonly List<object> calls = new List<object>();   // another copy was started: true asks this one to make way
+    public const string Alone = "Page Saver is open"; static readonly string Show = Portable.Own("Page Saver show"), Leave = Portable.Own("Page Saver leave"); public static Action<bool> Called; static readonly List<object> calls = new List<object>();   // another copy was started: true asks this one to make way
     static bool Call(string what) { System.Threading.EventWaitHandle h; try { if (!System.Threading.EventWaitHandle.TryOpenExisting(what, out h)) return false; } catch (UnauthorizedAccessException) { return false; } using (h) return h.Set(); }
-    static System.Threading.Mutex alone; public static bool WentBack;
+    static System.Threading.Mutex alone; public static bool WentBack; public static string Moved;   // what to say after everything went to another place
     public static void LetGo() { try { alone.ReleaseMutex(); } catch (ApplicationException) { } alone.Dispose(); }
 }

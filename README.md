@@ -12,7 +12,8 @@ One `PageSaver.exe`, nothing to install.
 - **What's new:** checks a site again by itself and saves only the new items
 - **Search:** finds words in any page you've saved
 - An API and MCP on your own PC, so other programs and AIs can look at a page, choose what to save, pause and carry on
-- **Close to the tray:** keeps saving, checking and answering after you close the window
+- **Close to tray:** keeps saving, checking and answering after you close the window
+- **Portable:** tick it, and everything is kept next to the exe, so it all goes along on a USB stick
 - Updates itself
 
 ## Getting it

@@ -19,6 +19,8 @@ http.createServer((q,r)=>{
  if(k==='/app')return r.end(page('App',`<ul id=l>${items('ap',1,20)}</ul><div class=pagination><button id=n>Next</button></div><script>let p=1;n.onclick=async()=>{l.innerHTML=await(await fetch('/part/ap/'+ ++p)).text();if(p>=3)n.disabled=true}</script>`));
  if(k==='/files')return r.end(page('Files',`<ul>${[1,2,3,4].map(i=>`<li><a href="${i===2?'/get':'/doc/item-'+i}">A thing to read, number ${i}</a></li>`).join('')}</ul>`));
  if(k==='/get'){r.setHeader('content-disposition','attachment; filename=x.bin');r.setHeader('content-type','application/octet-stream');return r.end('data')}
+ if(k==='/signin')r.setHeader('set-cookie','who=mia; Max-Age=999999; Path=/');
+ if(k==='/signin'||k==='/who')return r.end(page('Who',`<p>${/who=mia/.test(q.headers.cookie||'')?'Signed in as mia':'Nobody'}</p>`));
  if(k==='/alert')return r.end(page('Alert',`<p>Pop-up page.</p><script>alert('hello');confirm('sure?')</script>`));
  let a=site(W+q.url);if(Array.isArray(a)){r.statusCode=a[0];a=a[1]}r.end(a.replace('</head>',css+'</head>'))}).listen(48080);
 
@@ -34,7 +36,7 @@ fs.rmSync(home,{recursive:true,force:true});fs.mkdirSync(save,{recursive:true});
 fs.writeFileSync(path.join(data,'settings.txt'),`folder=${save}\r\nguide=seen\r\nguide2=seen\r\nkey=${key}\r\nwait=0\r\nversion=2.0\r\ntold=1\r\n`);
 const env={...process.env,PAGESAVER_UPDATES:'http://127.0.0.1:48081/releases'},ps=(s,t=60)=>cp.spawnSync('powershell',['-NoProfile','-Command',s],{encoding:'utf8',timeout:t*1000});
 const open=(...a)=>cp.spawn(exe,a,{env,detached:true,stdio:'ignore'}).unref(),running=()=>+ps("(Get-Process PageSaver -ErrorAction SilentlyContinue | measure).Count").stdout;
-const call=async(m,p,b)=>{const r=await fetch('http://127.0.0.1:47860'+p,{method:m,headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:b&&JSON.stringify(b)});return r.json()};
+const call=async(m,p,b,at=47860)=>{const r=await fetch('http://127.0.0.1:'+at+p,{method:m,headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:b&&JSON.stringify(b)});return r.json()};
 const doing=async(o,at='/save')=>{let j=await call('POST',at,{wait_seconds:0,wait:120,...o});return j};
 const shot=n=>ps(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing;$b=[Windows.Forms.SystemInformation]::VirtualScreen;$i=New-Object Drawing.Bitmap $b.Width,$b.Height;$g=[Drawing.Graphics]::FromImage($i);$g.CopyFromScreen($b.X,$b.Y,0,0,$i.Size);$i.Save('${path.join(shots,n+'.png')}')`);
 // clicks a button in any of the app's own windows with the mouse, found by its words; when it isn't there, says what is
@@ -95,5 +97,24 @@ function zip(f){const b=fs.readFileSync(f),z=[];let i=b.lastIndexOf(Buffer.from(
  const b2=Buffer.concat([fs.readFileSync(newer),Buffer.from('later')]);release('99.5',b2);press('Version 98.0');await until(()=>got>=4,30);await nap(2);j=press('Quit');is('quitting puts the update in',j==='pressed'&&(await gone(20))&&fs.readFileSync(exe).equals(b2),j+fs.readdirSync(home));
  open();await until(version,60);await nap(6);const b3=Buffer.concat([b2,Buffer.from('still')]);release('99.6',b3);press('Version 98.0');await until(()=>got>=5,30);await nap(2);close();
  is('updates by itself in the tray',(await until(()=>fs.readFileSync(exe).equals(b3),75))&&(await until(version,60))==='98.0.0'&&running()===1&&/^-3\d{4} 128$/.test(at()),fs.readdirSync(home)+' '+running()+' '+at());
+
+ // portable: everything next to the exe, and then the whole folder on another PC
+ open();await nap(3);await doing({url:W+'/signin',folder_name:'Sign in'});await doing({url:W+'/who',folder_name:'Who 1'});is('signed in to a site',has(F('Who 1','001 - Who.html'),'Signed in as mia'));
+ const near=path.join(home,'Page Saver data'),mark=path.join(near,'portable.txt'),opened=async()=>await until(version,90)&&running()===1;
+ j=press('Portable');await nap(2);shot('7 portable asks');u=press('Yes');is('everything goes next to the exe',j==='pressed'&&u==='pressed'&&await until(()=>fs.existsSync(mark),60)&&await until(opened,90),j+u+' '+fs.readdirSync(home)+' '+running());await nap(3);shot('8 portable');
+ const kept=has(path.join(near,'settings.txt'),'folder=.\\Saved')&&has(path.join(near,'library.txt'),'{"file":".\\\\Saved');is('kept without a drive letter',kept,fs.readFileSync(path.join(near,'settings.txt'),'utf8').replace(/key=.*/,''));
+ await doing({url:W+'/who',folder_name:'Who 2'});is('still signed in',has(F('Who 2','001 - Who.html'),'Signed in as mia'));
+ j=press('Quit');is('quits when portable',j==='pressed'&&await gone(20),j);
+ const away=path.resolve('out/another pc'),stick=path.join(away,'PageSaver.exe'),hidden=data+' of the first PC';fs.rmSync(away,{recursive:true,force:true});fs.rmSync(hidden,{recursive:true,force:true});
+ is('nothing holds the folder',await until(()=>{fs.renameSync(home,away);return 1},30));await until(()=>{fs.renameSync(data,hidden);return 1},30);
+ const from=p=>cp.spawn(p,[],{env,detached:true,stdio:'ignore'}).unref();from(stick);is('opens in another place',await until(opened,90),running());
+ j=await call('GET','/search?q=zebra2');is('search finds the pages there',j.found>0&&j.pages.every(p=>p.file.startsWith(away)),JSON.stringify(j).slice(0,400));
+ j=await doing({url:W+'/plain',folder_name:'There'});is('saves there',j.pages_saved===1&&j.folder===path.join(away,'Saved','There')&&fs.existsSync(j.folder),JSON.stringify(j));is('leaves nothing on the PC',!fs.existsSync(data));
+ press('Quit');await gone(20);
+ // the PC's own Page Saver open next to it
+ fs.renameSync(hidden,data);const own=path.resolve('out/own');fs.mkdirSync(own,{recursive:true});fs.copyFileSync(newer,path.join(own,'PageSaver.exe'));from(path.join(own,'PageSaver.exe'));await until(version,60);from(stick);
+ is('both can be open',await until(async()=>(await call('GET','/',null,47861)).version&&running()===2,90),running());ps(`Get-Process PageSaver | ? {$_.Path -like '*\\own\\*'} | Stop-Process -Force`);await until(()=>running()===1,20);
+ j=press('Portable');await nap(2);u=press('Yes');is('everything goes back to the PC',j==='pressed'&&u==='pressed'&&await until(()=>!fs.existsSync(path.join(away,'Page Saver data')),90)&&await until(async()=>(await call('GET','/',null,47861)).version&&running()===1,60),j+u+' '+fs.readdirSync(away)+' '+running());
+ is('with the pages where they were',has(path.join(data,'settings.txt'),'folder='+path.join(away,'Saved'))&&fs.existsSync(path.join(away,'Saved','There')),fs.readFileSync(path.join(data,'settings.txt'),'utf8').replace(/key=.*/,''));shot('8 back on the PC');
  console.log(ok+' pass, '+bad+' fail');
 })().catch(e=>{console.log('BAD  threw '+e.stack);bad++}).finally(()=>{shot('9 end');ps("Get-Process PageSaver -ErrorAction SilentlyContinue | Stop-Process -Force");cp.spawnSync('schtasks',['/delete','/tn','Page Saver','/f']);process.exit(bad?1:0)});

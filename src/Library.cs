@@ -1,4 +1,4 @@
-// Remembers the words of every saved page, so they can be searched. One line of JSON a page, in your Windows profile.
+// Remembers the words of every saved page, so they can be searched. One line of JSON a page, kept with the settings.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -18,16 +18,16 @@ public class Library {
     static string Own(string path) { return path == null ? null : path.Replace('/', Path.DirectorySeparatorChar); }   // C:/a and C:\a are the same page
     static string Line(string path, string title, string url, DateTime when, string text) {
         text = Regex.Replace(text ?? "", @"[ \t\u00a0]*[\r\n]\s*", "\n"); text = Regex.Replace(text, @"[ \t\u00a0]+", " ").Trim(); if (text.Length > Most) text = text.Substring(0, Most);
-        return Json.Write(new Dictionary<string, object> { { "file", path }, { "when", when.ToString("s", CultureInfo.InvariantCulture) }, { "title", title }, { "url", url }, { "text", text } });
+        return Json.Write(new Dictionary<string, object> { { "file", Portable.Pack(path) }, { "when", when.ToString("s", CultureInfo.InvariantCulture) }, { "title", title }, { "url", url }, { "text", text } });
     }
     static Entry Read(string line) {
         try {
-            var m = Json.Map(line); var e = new Entry { File = Json.Str(m, "file"), Title = Json.Str(m, "title"), Url = Json.Str(m, "url"), Text = Json.Str(m, "text") };
+            var m = Json.Map(line); var e = new Entry { File = Own(Portable.Real(Json.Str(m, "file"))), Title = Json.Str(m, "title"), Url = Json.Str(m, "url"), Text = Json.Str(m, "text") };
             DateTime.TryParse(Json.Str(m, "when"), CultureInfo.InvariantCulture, DateTimeStyles.None, out e.When);
             return e.File == "" ? null : e;
         } catch (Exception) { return null; }   // a line that was cut off
     }
-    static string FileOf(string line) { int i = line.IndexOf("\",\"when\":", StringComparison.Ordinal); if (i < 0 || !line.StartsWith("{\"file\":", StringComparison.Ordinal)) return ""; try { return Json.Read(line.Substring(8, i - 7)) as string ?? ""; } catch (Exception) { return ""; } }
+    static string FileOf(string line) { int i = line.IndexOf("\",\"when\":", StringComparison.Ordinal); if (i < 0 || !line.StartsWith("{\"file\":", StringComparison.Ordinal)) return ""; try { return Own(Portable.Real(Json.Read(line.Substring(8, i - 7)) as string)) ?? ""; } catch (Exception) { return ""; } }
     IEnumerable<string> Lines() { return File.Exists(file) ? File.ReadLines(file, Encoding.UTF8) : new string[0]; }
     HashSet<string> Known() { return known ?? (known = new HashSet<string>(Lines().Select(FileOf), StringComparer.OrdinalIgnoreCase)); }
 
@@ -60,6 +60,11 @@ public class Library {
         var all = hits.Values.OrderByDescending(e => e.Rank).ThenByDescending(e => e.When).ToList(); var found = new List<Entry>();
         foreach (var e in all) if (File.Exists(e.File)) { total++; if (found.Count < max) found.Add(e); }
         return found;
+    }
+    /// Copies the list to another folder, with every page's place written the way put says.
+    public static void Copy(string from, string to, Func<string, string> put) {
+        var l = new Library(from); if (!File.Exists(l.file)) return;
+        File.WriteAllLines(Path.Combine(to, "library.txt"), l.Lines().Select(s => new { Line = s, File = FileOf(s) }).Where(x => x.File != "").Select(x => "{\"file\":" + Json.Quote(put(x.File)) + x.Line.Substring(x.Line.IndexOf("\",\"when\":", StringComparison.Ordinal) + 1)), new UTF8Encoding(false));
     }
     public int Count { get { lock (gate) return Known().Count(x => x != ""); } }
 

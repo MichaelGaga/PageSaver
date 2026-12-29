@@ -2,7 +2,7 @@
 # Builds and runs one set of checks: ./run.sh EngineTests, ItemTests or ConvertTests. On Windows it uses the
 # compiler and .NET Framework that Page Saver itself runs on, elsewhere the .NET SDK.
 cd "$(dirname "$0")/../src" || exit 1
-O=$(mktemp -d); SRC="Core.cs Sheet.cs Library.cs Engine.cs Watch.cs ../test/Fake.cs ../test/$1.cs"
+O=$(mktemp -d); SRC="Core.cs Sheet.cs Library.cs Engine.cs Watch.cs Portable.cs ../test/Fake.cs ../test/$1.cs"
 if [ -n "$WINDIR" ]; then
   "$(cygpath "$WINDIR")/Microsoft.NET/Framework64/v4.0.30319/csc.exe" -nologo -codepage:65001 -r:System.IO.Compression.dll -r:System.Xml.Linq.dll -out:"$(cygpath -w "$O")\\t.exe" ${SRC//\//\\} || exit 1   # this old compiler reads .. only with backslashes
   exec "$O/t.exe"

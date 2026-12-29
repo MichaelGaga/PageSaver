@@ -1,5 +1,4 @@
-- Closing Page Saver now keeps it running by the clock, so saves, checks and the API carry on. Click it there to open it again. Untick Close to the tray if you'd rather it shut down.
-- Quit at the bottom right shuts it down.
-- While it's by the clock with nothing to do, it updates by itself.
-- Opening it a second time brings up the one that's already open.
-- If a new version can't start, the old one now always comes back.
+- Portable, at the bottom right, keeps everything in a folder next to PageSaver.exe, so it runs from a USB stick.
+- It takes your settings, search list, checked sites and sign-ins along, and new pages are saved there too. On another PC you sign in to your sites once more.
+- While it's portable, sites are checked only while Page Saver is open or by the clock.
+- Untick it to move everything back to the PC you're on.

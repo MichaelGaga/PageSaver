@@ -38,7 +38,7 @@ public class Watch {
     public Dictionary<string, object> Pack() {
         var o = Opt;
         return new Dictionary<string, object> { { "id", Id }, { "url", Url }, { "name", Name }, { "hours", Hours }, { "fails", Fails }, { "result", Result }, { "next", T(Next) }, { "last", T(Last) }, { "caught_up", CaughtUp },
-            { "html", o.Html }, { "pdf", o.Pdf }, { "picture", o.Picture }, { "sheet", o.Sheet }, { "way", o.Way.ToString() }, { "pointed", o.Pointed }, { "words", o.Words }, { "max", o.Max }, { "max_items", o.MaxItems }, { "wait", o.WaitSeconds }, { "parent", o.Parent }, { "new_folder", o.NewFolder }, { "folder_name", o.FolderName }, { "page_name", o.PageName },
+            { "html", o.Html }, { "pdf", o.Pdf }, { "picture", o.Picture }, { "sheet", o.Sheet }, { "way", o.Way.ToString() }, { "pointed", o.Pointed }, { "words", o.Words }, { "max", o.Max }, { "max_items", o.MaxItems }, { "wait", o.WaitSeconds }, { "parent", Portable.Pack(o.Parent) }, { "new_folder", o.NewFolder }, { "folder_name", o.FolderName }, { "page_name", o.PageName },
             { "print", Print }, { "seen", Seen } };
     }
     public static Watch Unpack(Dictionary<string, object> m) {
@@ -58,7 +58,7 @@ public class Watches {
         file = Path.Combine(folder, "watching.txt");
         foreach (string f in new[] { file, file + ".old" }) try {   // the one before, in case the PC went off while writing
             if (!File.Exists(f)) continue;
-            foreach (var w in (Json.Read(File.ReadAllText(f, Encoding.UTF8)) as List<object>).OfType<Dictionary<string, object>>()) all.Add(Watch.Unpack(w));
+            foreach (var w in (Json.Read(File.ReadAllText(f, Encoding.UTF8)) as List<object>).OfType<Dictionary<string, object>>()) { var x = Watch.Unpack(w); x.Opt.Parent = Portable.Folder(x.Opt.Parent); all.Add(x); }
             return;
         } catch (Exception) { all.Clear(); }
     }
