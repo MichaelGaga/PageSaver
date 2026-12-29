@@ -510,8 +510,9 @@ public class PageSaver : Form {
         if (server != null) { server.Stop(); server = null; }
         if (icon != null) icon.Visible = false;
         Hide(); web.Dispose(); Program.LetGo();   // the new one needs the web page part, the API's place and the name
-        if (!await Task.Run(() => Updates.Start(me, 45, away ? " --tray" : ""))) {
-            try { Updates.Back(old, me); settings["badupdate"] = v; Settings.Save(settings); Process.Start(new ProcessStartInfo(me, "--wentback" + (away ? " --tray" : "")) { UseShellExecute = false }); } catch (Exception) { }
+        bool came = false; try { came = await Task.Run(() => Updates.Start(me, 45, away ? " --tray" : "")); } catch (Exception e) { File.AppendAllText(Path.Combine(Settings.Folder, "trouble.txt"), "start: " + e); throw; }
+        if (!came) {
+            try { Updates.Back(old, me); settings["badupdate"] = v; Settings.Save(settings); Process.Start(new ProcessStartInfo(me, "--wentback" + (away ? " --tray" : "")) { UseShellExecute = false }); } catch (Exception e) { File.AppendAllText(Path.Combine(Settings.Folder, "trouble.txt"), "back: " + e); }
         }
         busy = false; closing = true; Close(); Application.Exit();
     }
