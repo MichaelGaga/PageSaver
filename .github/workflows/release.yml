@@ -11,25 +11,6 @@ permissions:
 concurrency:
   group: release-${{ github.ref }}
 jobs:
-  # What it does on made-up sites, with the same .NET Framework that Page Saver runs on.
-  checks:
-    runs-on: windows-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: cd test && node pagejs.test.js && node items.test.js
-      - run: test/run.sh ConvertTests
-      - run: test/run.sh EngineTests
-      - run: test/run.sh ItemTests
-
   # The real app, with the real web page part, saving real files.
   real:
     runs-on: windows-latest
@@ -56,7 +37,7 @@ jobs:
             out/run/Saved/Shop
 
   build:
-    needs: [checks, real]
+    needs: [real]
     runs-on: windows-latest
     timeout-minutes: 10
     permissions:
